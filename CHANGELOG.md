@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (2026-11-30).
 
 ### Added
+- Keyword Traffic Checker, the missing 14th tool: page at
+  `tools/src/app/keyword-traffic-checker/page.tsx` plus a `keyword-traffic`
+  analyzer in `tools/src/lib/seo-tools.ts` (buying intent, specificity and
+  question form, with live ranking signals when a URL is given). Reports
+  demand signals only — no invented search-volume figures, since no volume
+  provider ships in this repo (#6) (2026-11-30).
 - Test suite for the 13 analyzers in `tools/src/lib/seo-tools.ts`:
   107 tests, all passing (#34) (2026-11-30).
 - Sample BotView audit report at `examples/sample-audit-report.md`,
