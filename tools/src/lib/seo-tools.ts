@@ -2126,6 +2126,78 @@ export function collectSecurityHeaders(headers: Headers): SecurityHeaderInfo[] {
   return SECURITY_HEADER_NAMES.map((name) => ({ name, value: headers.get(name) }));
 }
 
+export interface CspGrade {
+  label: string;
+  status: SeoCheckStatus;
+  detail: string;
+  weight: number;
+}
+
+/** Parse a Content-Security-Policy value into directive -> sources. */
+function parseContentSecurityPolicy(csp: string): Map<string, string[]> {
+  const directives = new Map<string, string[]>();
+  for (const part of csp.split(";")) {
+    const tokens = part.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) continue;
+    const name = tokens[0].toLowerCase();
+    const sources = directives.get(name) ?? [];
+    sources.push(...tokens.slice(1).map((s) => s.toLowerCase()));
+    directives.set(name, sources);
+  }
+  return directives;
+}
+
+/**
+ * Grade a Content-Security-Policy beyond presence (issue #76): a policy of
+ * `default-src * 'unsafe-inline' 'unsafe-eval'` is barely better than none.
+ * Pure helper — covered by unit tests in new-tools.test.ts. Returns no
+ * checks when there is no policy; the presence check already warns then.
+ */
+export function gradeContentSecurityPolicy(csp: string | null, isHttps: boolean): CspGrade[] {
+  if (!csp) return [];
+  const dirs = parseContentSecurityPolicy(csp);
+  // script-src falls back to default-src per the CSP spec.
+  const scriptSrc = dirs.get("script-src") ?? dirs.get("default-src") ?? [];
+  const grades: CspGrade[] = [];
+  const unsafe = scriptSrc.filter((s) => s === "'unsafe-inline'" || s === "'unsafe-eval'");
+  grades.push({
+    label: "CSP: no unsafe-inline / unsafe-eval",
+    status: unsafe.length ? "fail" : "pass",
+    detail: unsafe.length
+      ? `Script sources allow ${[...new Set(unsafe)].join(" and ")} — inline scripts and eval defeat most of what a CSP buys.`
+      : "Script sources allow neither 'unsafe-inline' nor 'unsafe-eval'.",
+    weight: 2,
+  });
+  grades.push({
+    label: "CSP: no wildcard script sources",
+    status: scriptSrc.includes("*") ? "warn" : "pass",
+    detail: scriptSrc.includes("*")
+      ? "Script sources allow * — any host may supply script, so the policy barely constrains XSS."
+      : "Script sources name explicit hosts (or 'self' / 'none').",
+    weight: 1,
+  });
+  const missing = ["object-src", "base-uri"].filter((d) => !dirs.has(d));
+  grades.push({
+    label: "CSP: object-src and base-uri set",
+    status: missing.length ? "warn" : "pass",
+    detail: missing.length
+      ? `Missing ${missing.join(" and ")} — plugins can load and <base> can be hijacked to redirect relative URLs.`
+      : "object-src and base-uri are both set.",
+    weight: 1,
+  });
+  const httpSources = [...dirs.values()].flat().filter((s) => s === "http:" || s.startsWith("http://"));
+  grades.push({
+    label: "CSP: no insecure http: sources",
+    status: isHttps && httpSources.length ? "fail" : "pass",
+    detail:
+      isHttps && httpSources.length
+        ? `Policy allows ${[...new Set(httpSources)].join(", ")} on an HTTPS page — active content can be downgraded to HTTP.`
+        : "No http: sources to downgrade this page.",
+    weight: 1,
+  });
+  return grades;
+}
+
 async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<SeoToolResult> {
   const found = new Map(collectSecurityHeaders(page.headers).map((h) => [h.name, h.value]));
   const checks: WCheck[] = [];
@@ -2151,6 +2223,9 @@ async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<S
       2,
     ),
   );
+  for (const grade of gradeContentSecurityPolicy(csp ?? null, isHttps)) {
+    checks.push(mk(grade.label, grade.status, grade.detail, grade.weight));
+  }
   const xcto = (found.get("x-content-type-options") ?? "").toLowerCase();
   checks.push(
     mk(

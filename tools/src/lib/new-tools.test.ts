@@ -14,6 +14,7 @@ import {
   extractMetaDescription,
   extractTitle,
   extractVisibleText,
+  gradeContentSecurityPolicy,
   readabilityStats,
   SECURITY_HEADER_NAMES,
 } from "./seo-tools";
@@ -120,6 +121,50 @@ describe("estimatePixelWidth", () => {
 
   it("is monotonic in length for uniform text", () => {
     assert.ok(estimatePixelWidth("aaaaaaaaaa") > estimatePixelWidth("aaaaa"));
+  });
+});
+
+describe("gradeContentSecurityPolicy", () => {
+  it("passes a strict policy on every graded check", () => {
+    const grades = gradeContentSecurityPolicy(
+      "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(grades.length, 4);
+    for (const g of grades) assert.equal(g.status, "pass");
+  });
+
+  it("fails unsafe-inline / unsafe-eval and warns on wildcard and missing directives", () => {
+    const grades = gradeContentSecurityPolicy("default-src * 'unsafe-inline' 'unsafe-eval'", true);
+    const byLabel = new Map(grades.map((g) => [g.label, g.status]));
+    assert.equal(byLabel.get("CSP: no unsafe-inline / unsafe-eval"), "fail");
+    assert.equal(byLabel.get("CSP: no wildcard script sources"), "warn");
+    assert.equal(byLabel.get("CSP: object-src and base-uri set"), "warn");
+    assert.equal(byLabel.get("CSP: no insecure http: sources"), "pass");
+  });
+
+  it("falls back to default-src when script-src is absent", () => {
+    const grades = gradeContentSecurityPolicy(
+      "default-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(grades[0].status, "fail");
+  });
+
+  it("fails http: sources on an HTTPS page but not on plain HTTP", () => {
+    const policy =
+      "default-src 'self' http:; script-src 'self' http://cdn.example.com; object-src 'none'; base-uri 'self'";
+    assert.equal(gradeContentSecurityPolicy(policy, true)[3].status, "fail");
+    assert.equal(gradeContentSecurityPolicy(policy, false)[3].status, "pass");
+  });
+
+  it("returns no checks without a policy and matches directive names case-insensitively", () => {
+    assert.deepEqual(gradeContentSecurityPolicy(null, true), []);
+    const grades = gradeContentSecurityPolicy(
+      "SCRIPT-SRC 'UNSAFE-INLINE'; OBJECT-SRC 'none'; BASE-URI 'self'",
+      true,
+    );
+    assert.equal(grades[0].status, "fail");
   });
 });
 
