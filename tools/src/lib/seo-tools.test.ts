@@ -189,8 +189,8 @@ describe("collectLinks", () => {
 });
 
 describe("SEO_TOOL_IDS", () => {
-  it("lists all 13 analyzers", () => {
-    assert.equal(SEO_TOOL_IDS.length, 13);
+  it("lists all 14 analyzers", () => {
+    assert.equal(SEO_TOOL_IDS.length, 14);
     assert.deepEqual([...SEO_TOOL_IDS].sort(), [
       "ai-readiness",
       "backlinks",
@@ -198,6 +198,7 @@ describe("SEO_TOOL_IDS", () => {
       "competitor",
       "images",
       "internal",
+      "keyword-traffic",
       "local",
       "metatags",
       "onpage",
@@ -220,6 +221,11 @@ describe("runSeoCheck — input validation (no fetch)", () => {
   it("returns an error for a missing brief keyword", async () => {
     const result = await runSeoCheck("brief", { keyword: "   " });
     assert.match(result.error ?? "", /Enter a keyword/);
+  });
+
+  it("returns an error for a missing keyword-traffic keyword", async () => {
+    const result = await runSeoCheck("keyword-traffic", { keyword: "   " });
+    assert.match(result.error ?? "", /Enter a keyword to check traffic demand/);
   });
 
   it("returns an error for an invalid competitor URL", async () => {
