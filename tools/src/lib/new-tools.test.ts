@@ -1,8 +1,8 @@
 /**
- * Tests for the four analyzers added in the 2026-11-30 expansion:
- * headings, readability, serp-preview and security-headers. Only the pure
- * helpers are exercised here — the analyzers themselves are thin wrappers
- * over these helpers plus the shared fetch layer.
+ * Unit tests for the pure helpers backing the four analyzers added in the
+ * 2026-11-30 expansion (headings, readability, serp-preview and
+ * security-headers). End-to-end fixture integration tests for the analyzers
+ * themselves live in ./analyzers.test.ts.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
