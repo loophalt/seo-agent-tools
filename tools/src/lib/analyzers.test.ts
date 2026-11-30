@@ -1,5 +1,5 @@
 /**
- * Fixture-based tests for the 13 analyzers in ./seo-tools.ts, driven
+ * Fixture-based tests for the 14 analyzers in ./seo-tools.ts, driven
  * through the public `runSeoCheck` dispatcher with a stubbed `fetch`
  * (see ./fixtures.ts). Canned HTML / headers / robots.txt / sitemap inputs
  * with expected findings and scores per analyzer.
@@ -356,6 +356,60 @@ describe("competitor analyzer", () => {
     assert.equal(result.compare?.rows.length, 9);
     assert.equal(checkStatus(result, "Overall score"), "pass");
     assert.equal(checkStatus(result, "Word count"), "pass");
+  });
+});
+
+describe("keyword-traffic analyzer", () => {
+  it("scores 58 keyword-only for a generic 2-word phrase (no BOFU, not a question)", async () => {
+    const result = await runSeoCheck("keyword-traffic", { keyword: "seo audit" });
+    assert.equal(result.score, 58);
+    assert.equal(checkStatus(result, "Keyword shape"), "pass");
+    assert.equal(checkStatus(result, "Buying intent (BOFU)"), "warn");
+    assert.equal(checkStatus(result, "Question form (AI Overview)"), "warn");
+    assert.equal(checkStatus(result, "Specificity (untapped demand)"), "warn");
+    assert.equal(checkStatus(result, "Mode"), "warn");
+    assert.equal(result.items?.find((i) => i.label === "Target keyword")?.value, "seo audit");
+    assert.equal(result.items?.find((i) => i.label === "Detected intent")?.value, "Unclear — no strong intent signal");
+    assert.match(result.items?.find((i) => i.label === "Search volume")?.value ?? "", /Not measured here/);
+    assert.match(result.summary, /keyword-only, no page checked/);
+  });
+
+  it("scores 83 keyword-only for a specific BOFU phrase", async () => {
+    const result = await runSeoCheck("keyword-traffic", { keyword: "best emergency plumber austin" });
+    assert.equal(result.score, 83);
+    assert.equal(checkStatus(result, "Keyword shape"), "pass");
+    assert.equal(checkStatus(result, "Buying intent (BOFU)"), "pass");
+    assert.equal(checkStatus(result, "Question form (AI Overview)"), "warn");
+    assert.equal(checkStatus(result, "Specificity (untapped demand)"), "pass");
+    assert.equal(result.items?.find((i) => i.label === "Detected intent")?.value, "Buying intent (BOFU)");
+    assert.match(result.summary, /Buying intent detected/);
+  });
+
+  it("scores 86 for a page that already targets the keyword", async (t) => {
+    const restore = installFetchStub(goodPageRoutes());
+    t.after(restore);
+    const result = await runSeoCheck("keyword-traffic", { keyword: "seo audit", url: `${ORIGIN}/` });
+    assert.equal(result.score, 86);
+    assert.equal(checkStatus(result, "Keyword in title"), "pass");
+    assert.equal(checkStatus(result, "Keyword in H1"), "pass");
+    assert.equal(checkStatus(result, "Keyword in H2s"), "pass");
+    assert.equal(checkStatus(result, "Keyword density"), "pass");
+    assert.equal(checkStatus(result, "Page depth"), "pass");
+    assert.equal(checkStatus(result, "Schema for rich results"), "pass");
+    assert.equal(result.items?.find((i) => i.label === "Keyword mentions")?.value, "6 time(s) on the page");
+    assert.match(result.summary, /checked against your live page/);
+  });
+
+  it("scores 29 for a thin page that never mentions the keyword", async (t) => {
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: BAD_HTML } }));
+    t.after(restore);
+    const result = await runSeoCheck("keyword-traffic", { keyword: "seo audit", url: `${ORIGIN}/` });
+    assert.equal(result.score, 29);
+    assert.equal(checkStatus(result, "Keyword in title"), "fail");
+    assert.equal(checkStatus(result, "Keyword in H1"), "fail");
+    assert.equal(checkStatus(result, "Keyword density"), "fail");
+    assert.equal(checkStatus(result, "Page depth"), "fail");
+    assert.equal(checkStatus(result, "Schema for rich results"), "warn");
   });
 });
 

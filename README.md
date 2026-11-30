@@ -116,7 +116,7 @@ python3 tools/botview.py overview https://example.com
   orchestrator workflow plus all 14 specialist playbooks with their full
   checklists. Drop it into your own AI assistant setup and run audits with it.
 - [`skills/`](skills/) — the 8 standalone agent skills listed above.
-- [`tools/`](tools/) — the source code of the 13 checker tools that run live
+- [`tools/`](tools/) — the source code of the 14 checker tools that run live
   on Frinjo (see **Source code** below), plus the BotView Python auditor.
 - [`examples/sample-audit-report.md`](examples/sample-audit-report.md) — a
   real BotView audit of frinjo.me (2026-11-30, 94/100), so you can see the
@@ -125,10 +125,9 @@ python3 tools/botview.py overview https://example.com
 
 ## Source code
 
-The [`tools/`](tools/) folder holds the **exact source code of the 13 checker
+The [`tools/`](tools/) folder holds the **exact source code of the 14 checker
 tools running live on [frinjo.me/seo](https://frinjo.me/seo)** — not a rewrite
-or a sample. (The 14th tool, Keyword Traffic Checker, predates this suite and
-lives in the main Frinjo codebase.) The folder mirrors the Next.js app layout
+or a sample. The folder mirrors the Next.js app layout
 the code was taken from:
 
 ```
@@ -138,20 +137,20 @@ tools/
 ├── PYTHON-TOOL-README.md           — BotView usage and checks reference
 └── src/
     ├── lib/
-    │   └── seo-tools.ts            — all 13 analyzers in one module: fetch,
+    │   └── seo-tools.ts            — all 14 analyzers in one module: fetch,
     │                                 parse, run the checks, score the result
     ├── app/
     │   ├── api/
     │   │   └── seo-check/route.ts  — the single API route every tool page
     │   │                             calls (GET ?url=<target>&tool=<id>)
-    │   └── <tool-slug>/page.tsx    — one page per tool, 13 in total:
+    │   └── <tool-slug>/page.tsx    — one page per tool, 14 in total:
     │       technical-seo-checker/      schema-checker/
     │       sitemap-checker/            on-page-seo-checker/
     │       meta-tag-checker/           robots-txt-checker/
     │       ai-readiness-checker/       image-seo-checker/
     │       local-seo-checker/          backlink-checker/
     │       competitor-checker/         internal-link-checker/
-    │       content-brief-generator/
+    │       content-brief-generator/    keyword-traffic-checker/
     └── components/
         └── SeoToolRunner.tsx       — the shared client component: URL form,
                                       run state, and the scored results list
@@ -184,7 +183,7 @@ npm test            # compiles src/lib + tests, runs them with node:test
 usage needs) and `tools/tsconfig.json` wires up the `@/*` path alias the
 pages import through.
 
-> Note: the 13 tool pages and `SeoToolRunner` import two shared UI modules
+> Note: the 14 tool pages and `SeoToolRunner` import two shared UI modules
 > — `@/components/SeoToolPage` (the page shell) and `@/components/ui`
 > (the button primitives) — which now live in `tools/src/components/`, so
 > `npm run typecheck` passes on the whole `tools/` package.

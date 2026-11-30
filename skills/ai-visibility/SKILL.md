@@ -133,7 +133,7 @@ Evidence to record: the before/after scores with dates, and the re-audit output 
 
 ## Step 7 — Hand off and re-check
 
-This skill covers the BotView audit only — 12 checks on the homepage and four files. It is not a full SEO audit: that is the orchestrator in `agents/SKILL.md` plus the 13 checker tools in `tools/src/`.
+This skill covers the BotView audit only — 12 checks on the homepage and four files. It is not a full SEO audit: that is the orchestrator in `agents/SKILL.md` plus the 14 checker tools in `tools/src/`.
 
 1. Hand the report to the AI Search Agent (`agents/SKILL.md` §6) for what BotView does not cover: the AI Overview citation test on 2–3 target queries, extractable content formats (comparison tables, stat blocks, FAQ sections), and entity clarity (consistent brand name, Organization schema, same-as links to real profiles).
 2. Re-run this audit monthly and record the date each time — an audit without a date goes stale silently.
@@ -199,4 +199,4 @@ Severity scale (see [README.md](../../README.md#how-the-agent-suite-works)): **C
 
 ## What this is not
 
-Not a full SEO audit — that is the orchestrator and the 14 specialist agents in `agents/SKILL.md`, plus the 13 checker tools in `tools/src/`. This skill covers the BotView audit only: 12 checks on the homepage and four files. And no invented figures anywhere: no traffic numbers, ratings, review counts, or client results the run did not fetch.
+Not a full SEO audit — that is the orchestrator and the 14 specialist agents in `agents/SKILL.md`, plus the 14 checker tools in `tools/src/`. This skill covers the BotView audit only: 12 checks on the homepage and four files. And no invented figures anywhere: no traffic numbers, ratings, review counts, or client results the run did not fetch.
