@@ -1,8 +1,8 @@
 /**
- * Fixture-based tests for the 13 analyzers in ./seo-tools.ts, driven
- * through the public `runSeoCheck` dispatcher with a stubbed `fetch`
- * (see ./fixtures.ts). Canned HTML / headers / robots.txt / sitemap inputs
- * with expected findings and scores per analyzer.
+ * Fixture-based integration tests for all 17 analyzers in ./seo-tools.ts,
+ * driven both directly via `runAnalyzer` with canned `FetchResult` fixtures
+ * (zero network / DNS) and end-to-end through `runSeoCheck` with a stubbed
+ * `fetch` (see ./fixtures.ts).
  *
  * Scores below are hand-computed from the analyzer weights in
  * seo-tools.ts (pass = 1, warn = 0.5, fail = 0 of the check weight):
@@ -11,26 +11,34 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { runSeoCheck } from "./seo-tools";
+import { runAnalyzer, runSeoCheck, SEO_TOOL_IDS, type SeoToolId } from "./seo-tools";
 import {
+  BACKLINKS_WEAK_HTML,
   BAD_HTML,
   checkStatus,
   COMPETITOR_HTML,
   goodPageRoutes,
   GOOD_HTML,
+  HEADINGS_BROKEN_HTML,
   IMAGES_HTML,
   installFetchStub,
   LLMS_TXT,
   LINKS_HTML,
   LOCAL_HTML,
+  makeFetchResult,
   ORIGIN,
+  READABILITY_DENSE_HTML,
+  READABILITY_EASY_HTML,
   ROBOTS_BLOCK_ALL,
   ROBOTS_OPEN_TXT,
   ROBOTS_TXT,
   SCHEMA_GOOD_HTML,
   SCHEMA_INVALID_HTML,
   SCHEMA_NONE_HTML,
+  SERP_TRUNCATED_HTML,
+  SITEMAP_INDEX_XML,
   SITEMAP_XML,
+  STRICT_SECURITY_HEADERS,
   type StubRoute,
 } from "./fixtures";
 
@@ -169,6 +177,21 @@ describe("sitemap analyzer", () => {
     assert.equal(result.checks.length, 1);
     assert.match(result.summary, /No sitemap could be fetched/);
   });
+
+  it("follows a <sitemapindex> and samples URLs from child sitemaps", async (t) => {
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/sitemap.xml`]: { status: 200, body: SITEMAP_INDEX_XML },
+        [`${ORIGIN}/sitemap-posts.xml`]: { status: 200, body: SITEMAP_XML },
+      }),
+    );
+    t.after(restore);
+    const result = await runAnalyzer("sitemap", makeFetchResult(GOOD_HTML));
+    assert.equal(result.score, 100);
+    assert.equal(checkStatus(result, "Sitemap format"), "pass");
+    assert.equal(checkStatus(result, "URL count"), "pass");
+    assert.equal(checkStatus(result, "Sampled URLs are live"), "pass");
+  });
 });
 
 describe("on-page analyzer", () => {
@@ -279,6 +302,30 @@ describe("backlinks analyzer", () => {
     assert.equal(checkStatus(result, "Links to insecure (http) pages"), "pass");
     assert.equal(result.items?.length, 3);
   });
+
+  it("warns on insecure http links, empty anchors and heavy nofollow ratio", async () => {
+    const result = await runAnalyzer("backlinks", makeFetchResult(BACKLINKS_WEAK_HTML));
+    // Outgoing external links (w=2): pass (2), Unique domains (w=1): pass (1),
+    // Follow vs nofollow (w=1): warn (0.5), Anchor quality (w=1): warn (0.5),
+    // Insecure http (w=1): warn (0.5) => 4.5 / 6 = 75
+    assert.equal(result.score, 75);
+    assert.equal(checkStatus(result, "Outgoing external links"), "pass");
+    assert.equal(checkStatus(result, "Follow vs nofollow"), "warn");
+    assert.equal(checkStatus(result, "Anchor text quality"), "warn");
+    assert.equal(checkStatus(result, "Links to insecure (http) pages"), "warn");
+    assert.equal(result.items?.length, 2);
+    assert.equal(result.items?.[0].status, "warn");
+  });
+
+  it("warns when a page has zero outgoing external links", async () => {
+    const result = await runAnalyzer("backlinks", makeFetchResult(BAD_HTML));
+    // Outgoing (w=2): warn (1), Unique domains (w=1): warn (0.5), Follow vs nofollow (w=1): warn (0.5),
+    // Anchor quality (w=1): pass (1), Insecure http (w=1): pass (1) => 4 / 6 = 67
+    assert.equal(result.score, 67);
+    assert.equal(checkStatus(result, "Outgoing external links"), "warn");
+    assert.equal(checkStatus(result, "Unique external domains"), "warn");
+    assert.equal(result.items?.length, 0);
+  });
 });
 
 describe("internal analyzer", () => {
@@ -357,6 +404,24 @@ describe("competitor analyzer", () => {
     assert.equal(checkStatus(result, "Overall score"), "pass");
     assert.equal(checkStatus(result, "Word count"), "pass");
   });
+
+  it("flags trailing rows when your page loses to a stronger competitor (37 vs 100)", async (t) => {
+    const restore = installFetchStub({
+      "https://example.org/": { status: 200, body: GOOD_HTML },
+    });
+    t.after(restore);
+    const result = await runAnalyzer("competitor", makeFetchResult(COMPETITOR_HTML), {
+      url: `${ORIGIN}/`,
+      url2: "https://example.org/",
+    });
+    assert.equal(result.score, 37);
+    assert.equal(result.compare?.scoreA, 37);
+    assert.equal(result.compare?.scoreB, 100);
+    assert.equal(checkStatus(result, "Overall score"), "warn");
+    assert.equal(checkStatus(result, "Word count"), "fail");
+    assert.equal(checkStatus(result, "Meta description"), "fail");
+    assert.match(result.summary, /The competitor leads 100 vs 37/);
+  });
 });
 
 describe("brief analyzer", () => {
@@ -380,5 +445,185 @@ describe("brief analyzer", () => {
     assert.equal(checkStatus(result, "Keyword density"), "pass");
     assert.equal(checkStatus(result, "Current word count"), "pass");
     assert.match(result.summary, /Target: [\d,]+\+ words/);
+  });
+});
+
+describe("headings analyzer", () => {
+  it("scores 100 for a clean H1 -> H2 hierarchy with no skips or empty tags", async () => {
+    const result = await runAnalyzer("headings", makeFetchResult(GOOD_HTML));
+    assert.equal(result.tool, "headings");
+    assert.equal(result.score, 100);
+    assert.equal(checkStatus(result, "Exactly one H1"), "pass");
+    assert.equal(checkStatus(result, "Hierarchy has no skipped levels"), "pass");
+    assert.equal(checkStatus(result, "No empty headings"), "pass");
+    assert.equal(checkStatus(result, "Heading length is scannable"), "pass");
+    assert.equal(result.items?.length, 3);
+    assert.equal(result.items?.[0].label, "H1");
+    assert.equal(result.items?.[0].status, "pass");
+  });
+
+  it("flags multiple H1s, skipped levels, empty headings and overlong headings (score 43)", async () => {
+    const result = await runAnalyzer("headings", makeFetchResult(HEADINGS_BROKEN_HTML));
+    // H1 (w=3): warn (1.5), Hierarchy (w=2): warn (1.0), Empty (w=1): fail (0), Length (w=1): warn (0.5) => 3 / 7 = 43
+    assert.equal(result.score, 43);
+    assert.equal(checkStatus(result, "Exactly one H1"), "warn");
+    assert.equal(checkStatus(result, "Hierarchy has no skipped levels"), "warn");
+    assert.equal(checkStatus(result, "No empty headings"), "fail");
+    assert.equal(checkStatus(result, "Heading length is scannable"), "warn");
+    assert.equal(result.items?.length, 5);
+    assert.equal(result.items?.[0].status, "warn");
+    assert.equal(result.items?.[1].status, "warn");
+    assert.equal(result.items?.find((i) => i.value === "(empty)")?.label, "    H3");
+    assert.match(result.summary, /5 headings audited: 2 H1, 1 skipped level\(s\), 1 empty/);
+  });
+
+  it("scores 29 when the page has no headings at all", async () => {
+    const result = await runAnalyzer("headings", makeFetchResult(BAD_HTML));
+    assert.equal(result.score, 29);
+    assert.equal(checkStatus(result, "Exactly one H1"), "fail");
+    assert.equal(checkStatus(result, "Hierarchy has no skipped levels"), "fail");
+    assert.equal(result.items?.length, 0);
+  });
+});
+
+describe("readability analyzer", () => {
+  it("scores 100 for 300+ words of plain, short-sentence prose", async () => {
+    const result = await runAnalyzer("readability", makeFetchResult(READABILITY_EASY_HTML));
+    assert.equal(result.tool, "readability");
+    assert.equal(result.score, 100);
+    assert.equal(checkStatus(result, "Enough content to judge"), "pass");
+    assert.equal(checkStatus(result, "Flesch reading ease"), "pass");
+    assert.equal(checkStatus(result, "Sentence length"), "pass");
+    assert.equal(checkStatus(result, "Reading grade level"), "pass");
+    assert.equal(result.items?.length, 5);
+    assert.equal(result.items?.find((i) => i.label === "Flesch reading ease")?.status, "pass");
+    assert.equal(result.items?.find((i) => i.label === "Grade level")?.status, "pass");
+  });
+
+  it("scores 0 for thin, academic-density prose with long sentences", async () => {
+    const result = await runAnalyzer("readability", makeFetchResult(READABILITY_DENSE_HTML));
+    assert.equal(result.score, 0);
+    assert.equal(checkStatus(result, "Enough content to judge"), "fail");
+    assert.equal(checkStatus(result, "Flesch reading ease"), "fail");
+    assert.equal(checkStatus(result, "Sentence length"), "fail");
+    assert.equal(checkStatus(result, "Reading grade level"), "fail");
+    assert.equal(result.items?.find((i) => i.label === "Flesch reading ease")?.status, "fail");
+    assert.equal(result.items?.find((i) => i.label === "Grade level")?.status, "fail");
+  });
+});
+
+describe("serp-preview analyzer", () => {
+  it("scores 100 when title, description and URL path all fit desktop SERP limits", async () => {
+    const result = await runAnalyzer(
+      "serp-preview",
+      makeFetchResult(GOOD_HTML, { finalUrl: `${ORIGIN}/seo/guide` }),
+    );
+    assert.equal(result.tool, "serp-preview");
+    assert.equal(result.score, 100);
+    assert.equal(checkStatus(result, "Title fits the desktop snippet (~600px)"), "pass");
+    assert.equal(checkStatus(result, "Description fits and sells the click"), "pass");
+    assert.equal(checkStatus(result, "URL reads as a breadcrumb"), "pass");
+    assert.equal(result.items?.length, 3);
+    assert.equal(result.items?.[0].status, "pass");
+    assert.equal(result.items?.[2].status, "pass");
+  });
+
+  it("scores 7 when title truncates, description is too short and URL path is deep", async () => {
+    const result = await runAnalyzer(
+      "serp-preview",
+      makeFetchResult(SERP_TRUNCATED_HTML, { finalUrl: `${ORIGIN}/a/b/c/d/e` }),
+    );
+    // Title (w=3): fail (0), Description (w=3): fail (0), Breadcrumb (w=1): warn (0.5) => 0.5 / 7 = 7
+    assert.equal(result.score, 7);
+    assert.equal(checkStatus(result, "Title fits the desktop snippet (~600px)"), "fail");
+    assert.equal(checkStatus(result, "Description fits and sells the click"), "fail");
+    assert.equal(checkStatus(result, "URL reads as a breadcrumb"), "warn");
+  });
+
+  it("marks snippet items as fail when title and meta description are missing", async () => {
+    const result = await runAnalyzer("serp-preview", makeFetchResult("<html><body><p>Empty</p></body></html>"));
+    assert.equal(result.score, 14);
+    assert.equal(checkStatus(result, "Title fits the desktop snippet (~600px)"), "fail");
+    assert.equal(checkStatus(result, "Description fits and sells the click"), "fail");
+    assert.equal(result.items?.[0].value, "(missing)");
+    assert.equal(result.items?.[0].status, "fail");
+    assert.equal(result.items?.[2].status, "fail");
+  });
+});
+
+describe("security-headers analyzer", () => {
+  it("scores 100 over HTTPS when all 6 security headers are present", async (t) => {
+    const restore = installFetchStub({
+      [`${ORIGIN}/`]: { status: 200, body: GOOD_HTML, headers: STRICT_SECURITY_HEADERS },
+    });
+    t.after(restore);
+    const result = await runSeoCheck("security-headers", { url: `${ORIGIN}/` });
+    assert.equal(result.tool, "security-headers");
+    assert.equal(result.score, 100);
+    for (const check of result.checks) assert.equal(check.status, "pass");
+    assert.equal(result.items?.length, 6);
+    for (const item of result.items ?? []) assert.equal(item.status, "pass");
+    assert.match(result.summary, /6 of 6 security headers present/);
+  });
+
+  it("scores 60 over HTTPS with no security headers (HTTPS passes, 6 headers warn)", async () => {
+    const result = await runAnalyzer("security-headers", makeFetchResult(GOOD_HTML));
+    assert.equal(result.score, 60);
+    assert.equal(checkStatus(result, "Served over HTTPS"), "pass");
+    assert.equal(checkStatus(result, "Strict-Transport-Security"), "warn");
+    assert.equal(checkStatus(result, "Content-Security-Policy"), "warn");
+    assert.equal(checkStatus(result, "X-Content-Type-Options: nosniff"), "warn");
+    assert.equal(checkStatus(result, "Clickjacking protection"), "warn");
+    assert.equal(checkStatus(result, "Referrer-Policy"), "warn");
+    assert.equal(checkStatus(result, "Permissions-Policy"), "warn");
+    assert.ok(result.items?.every((i) => i.value === "MISSING" && i.status === "warn"));
+  });
+
+  it("scores 30 over plain HTTP with no security headers (HTTPS and HSTS both fail)", async () => {
+    const result = await runAnalyzer(
+      "security-headers",
+      makeFetchResult(GOOD_HTML, { finalUrl: "http://example.com/" }),
+    );
+    assert.equal(result.score, 30);
+    assert.equal(checkStatus(result, "Served over HTTPS"), "fail");
+    assert.equal(checkStatus(result, "Strict-Transport-Security"), "fail");
+  });
+
+  it("satisfies clickjacking protection via CSP frame-ancestors without X-Frame-Options", async () => {
+    const result = await runAnalyzer(
+      "security-headers",
+      makeFetchResult(GOOD_HTML, {
+        headers: { "content-security-policy": "default-src 'self'; frame-ancestors 'self'" },
+      }),
+    );
+    assert.equal(checkStatus(result, "Content-Security-Policy"), "pass");
+    assert.equal(checkStatus(result, "Clickjacking protection"), "pass");
+  });
+});
+
+describe("analyzer fixture harness completeness", () => {
+  it("runs every registered SEO_TOOL_IDS analyzer end-to-end against canned fixtures", async (t) => {
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: { status: 200, body: GOOD_HTML, headers: STRICT_SECURITY_HEADERS },
+        "https://example.org/": { status: 200, body: COMPETITOR_HTML },
+      }),
+    );
+    t.after(restore);
+    const page = makeFetchResult(GOOD_HTML, { headers: STRICT_SECURITY_HEADERS });
+    const seen = new Set<SeoToolId>();
+    for (const tool of SEO_TOOL_IDS) {
+      const res = await runAnalyzer(tool, page, {
+        url: `${ORIGIN}/`,
+        url2: "https://example.org/",
+        keyword: "seo audit",
+      });
+      assert.equal(res.tool, tool);
+      assert.equal(res.error, undefined, `${tool} returned unexpected error: ${res.error}`);
+      assert.ok(res.score >= 0 && res.score <= 100, `${tool} score out of range: ${res.score}`);
+      assert.ok(res.checks.length > 0, `${tool} produced zero checks`);
+      seen.add(res.tool);
+    }
+    assert.equal(seen.size, SEO_TOOL_IDS.length);
   });
 });

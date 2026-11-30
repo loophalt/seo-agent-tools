@@ -175,7 +175,7 @@ export async function assertSafeUrl(u: URL): Promise<string | null> {
 
 export class SeoFetchError extends Error {}
 
-interface FetchResult {
+export interface FetchResult {
   status: number;
   headers: Headers;
   body: string;
@@ -2103,43 +2103,27 @@ function baseResult(tool: SeoToolId, url: string): SeoToolResult {
   return { tool, url, finalUrl: url, fetchedAt: new Date().toISOString(), score: 0, checks: [], summary: "" };
 }
 
-export async function runSeoCheck(tool: SeoToolId, input: SeoCheckInput): Promise<SeoToolResult> {
-  // Content brief: keyword-driven, URL optional.
+/**
+ * Run a single analyzer directly against an already-fetched `FetchResult`.
+ * Single-page analyzers stay completely free of network/DNS calls when driven
+ * through this entrypoint in tests; multi-fetch analyzers still consult
+ * global `fetch` for secondary resources (/robots.txt, /sitemap.xml, etc.).
+ */
+export async function runAnalyzer(
+  tool: SeoToolId,
+  page: FetchResult | null,
+  input: SeoCheckInput = {},
+): Promise<SeoToolResult> {
+  const rawUrl = (input.url ?? page?.finalUrl ?? "").trim();
   if (tool === "brief") {
     const keyword = (input.keyword ?? "").trim();
     if (!keyword) {
       return { ...baseResult(tool, ""), error: "Enter a keyword to build a brief for." };
     }
-    let page: FetchResult | null = null;
-    const rawUrl = (input.url ?? "").trim();
-    if (rawUrl) {
-      const target = normalizeUrl(rawUrl);
-      if (!target) return { ...baseResult(tool, rawUrl), error: "That URL doesn't look valid — check it and try again." };
-      try {
-        page = await fetchSafe(target);
-      } catch (e) {
-        return { ...baseResult(tool, target), error: e instanceof SeoFetchError ? e.message : "Could not fetch that URL." };
-      }
-      if (page.status >= 400) {
-        return { ...baseResult(tool, target), error: `That URL returned HTTP ${page.status} — a brief needs a live page to analyse.` };
-      }
-    }
     return analyzeBrief(keyword, page, rawUrl);
   }
-
-  const rawUrl = (input.url ?? "").trim();
-  const target = normalizeUrl(rawUrl);
-  if (!target) {
-    return { ...baseResult(tool, rawUrl), error: "That doesn't look like a valid URL. Try something like https://example.com" };
-  }
-  let page: FetchResult;
-  try {
-    page = await fetchSafe(target);
-  } catch (e) {
-    return { ...baseResult(tool, target), error: e instanceof SeoFetchError ? e.message : "Could not fetch that URL." };
-  }
-  if (page.status >= 400 && tool !== "technical") {
-    return { ...baseResult(tool, target), error: `That URL returned HTTP ${page.status}. This checker needs a live page — fix the URL or the page first.` };
+  if (!page) {
+    return { ...baseResult(tool, rawUrl), error: "Could not fetch that URL." };
   }
   switch (tool) {
     case "technical":
@@ -2175,6 +2159,47 @@ export async function runSeoCheck(tool: SeoToolId, input: SeoCheckInput): Promis
     case "security-headers":
       return analyzeSecurityHeaders(rawUrl, page);
     default:
-      return { ...baseResult(tool, target), error: "Unknown tool." };
+      return { ...baseResult(tool, page.finalUrl), error: "Unknown tool." };
   }
+}
+
+export async function runSeoCheck(tool: SeoToolId, input: SeoCheckInput): Promise<SeoToolResult> {
+  // Content brief: keyword-driven, URL optional.
+  if (tool === "brief") {
+    const keyword = (input.keyword ?? "").trim();
+    if (!keyword) {
+      return { ...baseResult(tool, ""), error: "Enter a keyword to build a brief for." };
+    }
+    let page: FetchResult | null = null;
+    const rawUrl = (input.url ?? "").trim();
+    if (rawUrl) {
+      const target = normalizeUrl(rawUrl);
+      if (!target) return { ...baseResult(tool, rawUrl), error: "That URL doesn't look valid — check it and try again." };
+      try {
+        page = await fetchSafe(target);
+      } catch (e) {
+        return { ...baseResult(tool, target), error: e instanceof SeoFetchError ? e.message : "Could not fetch that URL." };
+      }
+      if (page.status >= 400) {
+        return { ...baseResult(tool, target), error: `That URL returned HTTP ${page.status} — a brief needs a live page to analyse.` };
+      }
+    }
+    return runAnalyzer(tool, page, input);
+  }
+
+  const rawUrl = (input.url ?? "").trim();
+  const target = normalizeUrl(rawUrl);
+  if (!target) {
+    return { ...baseResult(tool, rawUrl), error: "That doesn't look like a valid URL. Try something like https://example.com" };
+  }
+  let page: FetchResult;
+  try {
+    page = await fetchSafe(target);
+  } catch (e) {
+    return { ...baseResult(tool, target), error: e instanceof SeoFetchError ? e.message : "Could not fetch that URL." };
+  }
+  if (page.status >= 400 && tool !== "technical") {
+    return { ...baseResult(tool, target), error: `That URL returned HTTP ${page.status}. This checker needs a live page — fix the URL or the page first.` };
+  }
+  return runAnalyzer(tool, page, input);
 }
