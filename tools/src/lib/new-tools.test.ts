@@ -130,7 +130,7 @@ describe("gradeContentSecurityPolicy", () => {
       "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'",
       true,
     );
-    assert.equal(grades.length, 4);
+    assert.equal(grades.length, 5);
     for (const g of grades) assert.equal(g.status, "pass");
   });
 
@@ -138,9 +138,10 @@ describe("gradeContentSecurityPolicy", () => {
     const grades = gradeContentSecurityPolicy("default-src * 'unsafe-inline' 'unsafe-eval'", true);
     const byLabel = new Map(grades.map((g) => [g.label, g.status]));
     assert.equal(byLabel.get("CSP: no unsafe-inline / unsafe-eval"), "fail");
-    assert.equal(byLabel.get("CSP: no wildcard script sources"), "warn");
+    assert.equal(byLabel.get("CSP: no wildcard sources"), "warn");
     assert.equal(byLabel.get("CSP: object-src and base-uri set"), "warn");
     assert.equal(byLabel.get("CSP: no insecure http: sources"), "pass");
+    assert.equal(byLabel.get("CSP: no data: script sources"), "pass");
   });
 
   it("falls back to default-src when script-src is absent", () => {
@@ -165,6 +166,97 @@ describe("gradeContentSecurityPolicy", () => {
       true,
     );
     assert.equal(grades[0].status, "fail");
+  });
+
+  it("fails when scripts are unrestricted and passes an explicitly empty script-src", () => {
+    const unrestricted = gradeContentSecurityPolicy("object-src 'none'; base-uri 'self'", true);
+    assert.equal(unrestricted[0].status, "fail");
+    assert.equal(unrestricted[1].status, "warn");
+    const blocked = gradeContentSecurityPolicy("script-src; object-src 'none'; base-uri 'self'", true);
+    for (const g of blocked) assert.equal(g.status, "pass");
+  });
+
+  it("catches permissive script-src-elem / script-src-attr overrides", () => {
+    const grades = gradeContentSecurityPolicy(
+      "script-src 'self'; script-src-elem * 'unsafe-inline'; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(grades[0].status, "fail");
+    assert.equal(grades[1].status, "warn");
+  });
+
+  it("warns on broad scheme and wildcard-host script sources", () => {
+    for (const src of ["https:", "https://*", "https://*.example.com", "*.example.com"]) {
+      const grades = gradeContentSecurityPolicy(
+        `script-src 'self' ${src}; object-src 'none'; base-uri 'self'`,
+        true,
+      );
+      assert.equal(grades[1].status, "warn", src);
+    }
+  });
+
+  it("fails data: script sources", () => {
+    const grades = gradeContentSecurityPolicy(
+      "script-src 'self' data:; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(grades[4].label, "CSP: no data: script sources");
+    assert.equal(grades[4].status, "fail");
+  });
+
+  it("warns on permissive object-src / base-uri values", () => {
+    const statusOf = (policy: string) => {
+      const grades = gradeContentSecurityPolicy(policy, true);
+      return new Map(grades.map((g) => [g.label, g.status])).get("CSP: object-src and base-uri set");
+    };
+    assert.equal(
+      statusOf("default-src 'self'; script-src 'self'; object-src *; base-uri 'self'"),
+      "warn",
+    );
+    assert.equal(
+      statusOf("default-src 'self'; script-src 'self'; object-src 'none'; base-uri *"),
+      "warn",
+    );
+  });
+
+  it("keeps only the first occurrence of a repeated directive", () => {
+    const grades = gradeContentSecurityPolicy(
+      "script-src 'self'; script-src * 'unsafe-inline'; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(grades[0].status, "pass");
+    assert.equal(grades[1].status, "pass");
+  });
+
+  it("ignores 'unsafe-inline' alongside a nonce or hash but not 'unsafe-eval'", () => {
+    const nonce = gradeContentSecurityPolicy(
+      "script-src 'nonce-r4nd0m' 'unsafe-inline'; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(nonce[0].status, "pass");
+    const hash = gradeContentSecurityPolicy(
+      "script-src 'sha256-abc' 'unsafe-inline'; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(hash[0].status, "pass");
+    const evalStillFails = gradeContentSecurityPolicy(
+      "script-src 'nonce-r4nd0m' 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(evalStillFails[0].status, "fail");
+  });
+
+  it("ignores http: in report-uri but warns on wildcards in non-script directives", () => {
+    const report = gradeContentSecurityPolicy(
+      "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; report-uri http://reports.example/csp",
+      true,
+    );
+    assert.equal(report[3].status, "pass");
+    const imgWildcard = gradeContentSecurityPolicy(
+      "default-src 'self'; script-src 'self'; img-src *; object-src 'none'; base-uri 'self'",
+      true,
+    );
+    assert.equal(imgWildcard[1].status, "warn");
   });
 });
 
