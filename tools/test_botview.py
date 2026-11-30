@@ -82,6 +82,19 @@ class PageParserTest(unittest.TestCase):
         p = self.parse("<html><body><h1>Hello <span>World</span></h1></body></html>")
         self.assertEqual(p.h1, ["Hello World"])
 
+    def test_h1_text_appears_once_in_reading_order(self):
+        p = self.parse("<p>Before</p><h1>Hel<b>lo</b> world</h1><p>After</p>")
+        self.assertEqual(p.h1, ["Hello world"])
+        self.assertEqual(p.text_parts, ["Before", "Hello world", "After"])
+
+    def test_unclosed_h1_does_not_duplicate_readable_text(self):
+        p = botview.PageParser()
+        p.feed("<h1>Closed</h1><h1></h1><h1>Unclosed")
+        p.close()
+        p.close()
+        self.assertEqual(p.h1, ["Closed", "", "Unclosed"])
+        self.assertEqual(p.text_parts, ["Closed", "Unclosed"])
+
     def test_json_ld_types_extracted(self):
         p = self.parse(PERFECT_PAGE)
         self.assertEqual(p.schema_types, ["Article"])
