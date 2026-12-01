@@ -129,14 +129,18 @@ The tools live in `tools/`, but you can work from the repository root — a
 root `package.json` delegates into `tools/` for you:
 
 ```bash
-npm install         # installs the tools/ dependencies
+npm install         # clean, lockfile-exact install of the tools/ dependencies
 npm run typecheck   # tsc --noEmit
 npm test            # compiles src/lib + tests, runs them with node:test
+python3 -m unittest discover -s tools -p "test_botview*.py" -v
+python3 scripts/test_validate_skills.py
 ```
 
-(Use `npm ci` instead of `npm install` for a clean, lockfile-exact install.
-You can still work inside `tools/` directly — `cd tools && npm install` and
-the same scripts work there unchanged.)
+Both `npm install` and `npm ci` at the root run a clean, lockfile-exact
+install of the `tools/` dependencies — the root install script delegates to
+`npm ci` in `tools/`, including devDependencies even when
+`NODE_ENV=production`. You can still work inside `tools/` directly —
+`cd tools && npm install` and the same scripts work there unchanged.
 
 `tools/package.json` pins Next.js + React (the versions the code's App Router
 usage needs) and `tools/tsconfig.json` wires up the `@/*` path alias the
