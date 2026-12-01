@@ -15,17 +15,20 @@ Thanks for helping make this kit better. The bar here is simple: **everything in
   ```console
   npm install
   ```
-  (`npm ci` works the same way for a clean, lockfile-exact install. You can
-  still work inside `tools/` directly — `cd tools && npm ci` — the scripts
-  there are unchanged.)
-- **Verify before pushing** — from the repo root, run the typecheck and the test suite:
+  (`npm ci` at the root does the same clean, lockfile-exact install — the
+  root install script delegates to `npm ci` in `tools/`, including
+  devDependencies even when `NODE_ENV=production`. You can still work inside
+  `tools/` directly — `cd tools && npm ci` — the scripts there are
+  unchanged.)
+- **Verify before pushing** — from the repo root, run the typecheck and the full test suite:
   ```console
   npm run typecheck
   npm test
-  ```
-  For Python changes, also run the BotView unit tests (no network) and the smoke test from the repo root:
-  ```console
   python3 -m unittest discover -s tools -p "test_botview*.py" -v
+  python3 scripts/test_validate_skills.py
+  ```
+  For Python changes, also run the BotView smoke test (no network) from the repo root:
+  ```console
   python3 tools/botview.py audit https://example.com --json > botview-smoke.json
   python3 -m json.tool botview-smoke.json > /dev/null
   ```
