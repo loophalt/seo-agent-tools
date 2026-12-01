@@ -2330,13 +2330,14 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
         hasDefault ? "An x-default fallback is declared for unmatched languages/regions." : "No x-default entry — users whose language/region matches nothing get an arbitrary version.",
       ),
     );
-    const codeOk = (c: string) => c === "x-default" || /^[a-z]{2,3}(-[a-z]{2})?$/i.test(c);
+    const codeOk = (c: string) =>
+      c === "x-default" || /^[a-z]{2,3}(-[a-z]{4})?(-([a-z]{2}|[0-9]{3}))?$/i.test(c);
     const bad = langs.filter((c) => !codeOk(c));
     checks.push(
       mk(
         "Language codes valid",
         bad.length === 0 ? "pass" : "fail",
-        bad.length === 0 ? "Every hreflang value is a valid ISO 639-1 code with an optional ISO 3166-1 region (or x-default)." : `Invalid hreflang value(s): ${[...new Set(bad)].join(", ")} — Google ignores annotations it cannot parse.`,
+        bad.length === 0 ? "Every hreflang value is a valid BCP 47 language tag (language, optional script subtag, optional region) or x-default." : `Invalid hreflang value(s): ${[...new Set(bad)].join(", ")} — Google ignores annotations it cannot parse.`,
         2,
       ),
     );

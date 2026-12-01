@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the list is now empty (2026-11-30).
 
 ### Fixed
+- Hreflang analyzer rejected valid BCP 47 codes with a script subtag
+  (`zh-Hans`, `zh-Hant-TW`) or a numeric region (`es-419`); the validator
+  now accepts language, optional script and optional region (#89)
+  (2026-11-30).
 - BotView counted text chunks inside a single `<h1>` as multiple headings,
   falsely flagging pages whose heading text is split across nested markup.
   `PageParser` now counts `<h1>` elements (2026-11-30).

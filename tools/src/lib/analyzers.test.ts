@@ -393,3 +393,30 @@ describe("brief analyzer", () => {
     assert.match(result.summary, /Target: [\d,]+\+ words/);
   });
 });
+
+describe("hreflang analyzer", () => {
+  const hreflangPage = (codes: string[]) => `<!doctype html>
+<html><head>
+${codes.map((c) => `<link rel="alternate" hreflang="${c}" href="https://example.com/${c.toLowerCase()}/" />`).join("\n")}
+<link rel="alternate" hreflang="x-default" href="https://example.com/" />
+<link rel="alternate" hreflang="en" href="https://example.com/" />
+</head><body><p>Page.</p></body></html>`;
+
+  it("passes Language codes valid for BCP 47 script and numeric-region codes", async (t) => {
+    const restore = installFetchStub({
+      [`${ORIGIN}/`]: { status: 200, body: hreflangPage(["zh-Hans", "zh-Hant-TW", "es-419"]) },
+    });
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(checkStatus(result, "Language codes valid"), "pass");
+  });
+
+  it("still fails genuinely malformed codes", async (t) => {
+    const restore = installFetchStub({
+      [`${ORIGIN}/`]: { status: 200, body: hreflangPage(["english", "e"]) },
+    });
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(checkStatus(result, "Language codes valid"), "fail");
+  });
+});
