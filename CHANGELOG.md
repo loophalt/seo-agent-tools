@@ -11,8 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Root `package.json` (fixes #41): `npm install`, `npm run typecheck` and
   `npm test` now work from the repository root — the root scripts delegate
   into `tools/` (`npm --prefix tools ...`), so a fresh clone no longer needs
-  a `cd tools` first. README and CONTRIBUTING document the root commands;
-  CI is unchanged (it still runs in `tools/`).
+  a `cd tools` first. The root install runs a clean, lockfile-exact
+  `npm ci` in `tools/` (including devDependencies even when
+  `NODE_ENV=production`). README and CONTRIBUTING document the root commands
+  and the full local test sequence; CI is unchanged (it still runs in
+  `tools/`).
 - Competitor-study wave 2 (2026-11-30): the Images checker now
   fetches the actual image files (up to 12 unique srcs) — broken
   images (HTTP ≥ 400 / unreachable) and file weight (>200 KB) are
