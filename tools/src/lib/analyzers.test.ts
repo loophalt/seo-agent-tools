@@ -1,5 +1,5 @@
 /**
- * Fixture-based tests for the 13 analyzers in ./seo-tools.ts, driven
+ * Fixture-based tests for the 14 analyzers in ./seo-tools.ts, driven
  * through the public `runSeoCheck` dispatcher with a stubbed `fetch`
  * (see ./fixtures.ts). Canned HTML / headers / robots.txt / sitemap inputs
  * with expected findings and scores per analyzer.
@@ -18,6 +18,12 @@ import {
   COMPETITOR_HTML,
   goodPageRoutes,
   GOOD_HTML,
+  HREFLANG_BAD_CODE_HTML,
+  HREFLANG_DUPLICATE_HTML,
+  HREFLANG_GOOD_HTML,
+  HREFLANG_NO_DEFAULT_HTML,
+  HREFLANG_NO_SELF_HTML,
+  HREFLANG_RELATIVE_HTML,
   IMAGES_HTML,
   installFetchStub,
   LLMS_TXT,
@@ -391,5 +397,92 @@ describe("brief analyzer", () => {
     assert.equal(checkStatus(result, "Keyword density"), "pass");
     assert.equal(checkStatus(result, "Current word count"), "pass");
     assert.match(result.summary, /Target: [\d,]+\+ words/);
+  });
+});
+
+describe("hreflang analyzer", () => {
+  it("scores 100 for a full valid set (x-default, two languages, self-referencing)", async (t) => {
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: HREFLANG_GOOD_HTML } }));
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 100);
+    assert.equal(result.checks.length, 6);
+    for (const check of result.checks) assert.equal(check.status, "pass");
+    assert.equal(result.items?.length, 3);
+    assert.match(result.summary, /3 hreflang alternate\(s\) across 3 language value\(s\)/);
+  });
+
+  it("warns (score 50) when the page has no annotations at all", async (t) => {
+    const restore = installFetchStub(goodPageRoutes());
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 50);
+    assert.equal(result.checks.length, 1);
+    assert.equal(checkStatus(result, "Hreflang annotations present"), "warn");
+    assert.match(result.summary, /No hreflang annotations on this page/);
+  });
+
+  it("warns on a missing x-default (score 94)", async (t) => {
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: HREFLANG_NO_DEFAULT_HTML } }));
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 94);
+    assert.equal(checkStatus(result, "x-default declared"), "warn");
+    assert.equal(checkStatus(result, "Self-referencing alternate"), "pass");
+  });
+
+  it("fails on a duplicate language (score 89)", async (t) => {
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: HREFLANG_DUPLICATE_HTML } }));
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 89);
+    assert.equal(checkStatus(result, "No duplicate languages"), "fail");
+    assert.equal(result.items?.length, 3);
+  });
+
+  it("fails when no alternate is self-referencing (score 78)", async (t) => {
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: HREFLANG_NO_SELF_HTML } }));
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 78);
+    assert.equal(checkStatus(result, "Self-referencing alternate"), "fail");
+    assert.equal(checkStatus(result, "x-default declared"), "pass");
+  });
+
+  it("fails on a relative alternate URL (score 89)", async (t) => {
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: HREFLANG_RELATIVE_HTML } }));
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 89);
+    assert.equal(checkStatus(result, "Absolute URLs"), "fail");
+    assert.equal(checkStatus(result, "Self-referencing alternate"), "pass");
+  });
+
+  it("fails on an invalid language code (score 78)", async (t) => {
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: HREFLANG_BAD_CODE_HTML } }));
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 78);
+    assert.equal(checkStatus(result, "Language codes valid"), "fail");
+  });
+
+  it("picks up Link-header-carried annotations (score 100)", async (t) => {
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: {
+          status: 200,
+          body: GOOD_HTML,
+          headers: {
+            Link: '<https://example.com/>; rel="alternate"; hreflang="x-default", <https://example.com/en>; rel="alternate"; hreflang="en"',
+          },
+        },
+      }),
+    );
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 100);
+    assert.equal(result.items?.length, 2);
+    assert.match(result.checks[0].detail, /Link header/);
+    assert.match(result.summary, /2 hreflang alternate\(s\) across 2 language value\(s\)/);
   });
 });

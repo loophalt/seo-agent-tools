@@ -162,9 +162,61 @@ export const COMPETITOR_HTML = `<!doctype html>
 <html><head><title>Competitor</title></head>
 <body><p>We sell things online and ship them fast to your door every day.</p></body></html>`;
 
+/** Full valid hreflang set: x-default + en + de, self-referencing, absolute URLs. */
+export const HREFLANG_GOOD_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title>
+<link rel="alternate" hreflang="x-default" href="https://example.com/">
+<link rel="alternate" hreflang="en" href="https://example.com/en">
+<link rel="alternate" hreflang="de" href="https://example.com/de">
+</head>
+<body><h1>Hreflang</h1></body></html>`;
+
+/** Valid set but no x-default fallback. */
+export const HREFLANG_NO_DEFAULT_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title>
+<link rel="alternate" hreflang="en" href="https://example.com/">
+<link rel="alternate" hreflang="de" href="https://example.com/de">
+</head>
+<body><h1>Hreflang</h1></body></html>`;
+
+/** Same language declared twice. */
+export const HREFLANG_DUPLICATE_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title>
+<link rel="alternate" hreflang="x-default" href="https://example.com/">
+<link rel="alternate" hreflang="en" href="https://example.com/en">
+<link rel="alternate" hreflang="en" href="https://example.com/en-alt">
+</head>
+<body><h1>Hreflang</h1></body></html>`;
+
+/** No alternate points back at the page itself. */
+export const HREFLANG_NO_SELF_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title>
+<link rel="alternate" hreflang="x-default" href="https://example.com/intl">
+<link rel="alternate" hreflang="en" href="https://example.com/en">
+<link rel="alternate" hreflang="de" href="https://example.com/de">
+</head>
+<body><h1>Hreflang</h1></body></html>`;
+
+/** One alternate uses a relative URL. */
+export const HREFLANG_RELATIVE_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title>
+<link rel="alternate" hreflang="x-default" href="https://example.com/">
+<link rel="alternate" hreflang="en" href="/en">
+</head>
+<body><h1>Hreflang</h1></body></html>`;
+
+/** One hreflang value is not a valid language code. */
+export const HREFLANG_BAD_CODE_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title>
+<link rel="alternate" hreflang="x-default" href="https://example.com/">
+<link rel="alternate" hreflang="english" href="https://example.com/en">
+</head>
+<body><h1>Hreflang</h1></body></html>`;
+
 export interface StubRoute {
   status: number;
   body: string;
+  headers?: Record<string, string>;
 }
 
 /**
@@ -177,7 +229,7 @@ export function installFetchStub(routes: Record<string, StubRoute>): () => void 
     const url = String(input instanceof Request ? input.url : input);
     const route = routes[url];
     if (!route) return new Response("Not found", { status: 404 });
-    return new Response(route.body, { status: route.status });
+    return new Response(route.body, { status: route.status, headers: route.headers });
   }) as typeof fetch;
   return () => {
     globalThis.fetch = original;
