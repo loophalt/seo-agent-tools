@@ -1,8 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { runSeoCheck } from "./seo-tools";
-import { installFetchStub, ORIGIN } from "./fixtures";
+import { installFetchStub } from "./fixtures";
 
+// A public literal skips DNS safety lookups; all HTTP requests are still stubbed.
+const ORIGIN = "https://8.8.8.8";
 const pageUrl = `${ORIGIN}/en/`;
 const valid = [
   { lang: "x-default", href: `${ORIGIN}/` },
@@ -49,13 +51,24 @@ describe("hreflang analyzer check bands", () => {
     assert.deepEqual(result.items, []);
   });
 
-  it("reads a complete set from the HTTP Link header", async (t) => {
-    const link = valid.map(e => `<${e.href}>; rel="alternate"; hreflang="${e.lang}"`).join(", ");
+  for (const reordered of [false, true]) it(`reads HTTP Link headers with ${reordered ? "hreflang" : "rel"} first`, async (t) => {
+    const link = valid.map(e => reordered
+      ? `<${e.href}>; hreflang="${e.lang}"; title="A, B"; rel="alternate"`
+      : `<${e.href}>; rel="alternate"; hreflang="${e.lang}"`).join(", ");
     t.after(installFetchStub({ [pageUrl]: { status: 200, body: "<html></html>", headers: { link } } }));
     const result = await runSeoCheck("hreflang", { url: pageUrl });
     assert.equal(result.error, undefined);
     assert.equal(result.score, 100);
     assert.deepEqual(result.checks.map(c => [c.label, c.status]), labels.map(label => [label, "pass"]));
     assert.deepEqual(result.items?.map(item => [item.label, item.value]), valid.map(e => [e.lang.toLowerCase(), e.href]));
+  });
+
+  it("accepts token parameters and relation lists without treating quoted text as parameters", async (t) => {
+    const link = valid.map(e => `<${e.href}>; title="A, B; rel=preload"; hreflang=${e.lang}; REL="alternate canonical"`).join(", ");
+    t.after(installFetchStub({ [pageUrl]: { status: 200, body: "", headers: { link } } }));
+    const result = await runSeoCheck("hreflang", { url: pageUrl });
+    assert.equal(result.error, undefined);
+    assert.equal(result.score, 100);
+    assert.deepEqual(result.items?.map(item => item.label), ["x-default", "en", "fr-fr"]);
   });
 });
