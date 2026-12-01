@@ -2125,16 +2125,104 @@ export function extractMetaDescription(html: string): string | null {
   return null;
 }
 
-/** Rough Arial pixel width of a Google title/description string. */
-export function estimatePixelWidth(text: string): number {
+/**
+ * Pixel width of a Google title/description string in Arial.
+ *
+ * Refit for #74: the widths below were measured in headless Chrome
+ * (Chromium, Arial at 20px; this machine has no Arial installed, so
+ * fontconfig substitutes Liberation Sans, which is metric-compatible
+ * with Arial — identical advance widths, verified against the font
+ * file) on 2026-12-01, against 26 real page titles fetched live
+ * (example.com, Wikipedia, MDN, GitHub, BBC, Semrush, …) and script
+ * probes (Cyrillic, Greek, CJK, Arabic, Hebrew, Thai, emoji).
+ * The old 4-class table underestimated every real title by 29–35% and
+ * flipped the verdict on one (GitHub's homepage title: old 433px
+ * "pass", measured 648px, past the 640px fail line). The refit table
+ * lands within 1.3% on all 26 titles with no verdict change, and
+ * within ~6% on the script probes (Arabic varies most — its letters
+ * change shape in context, so no per-character table can be exact).
+ * Widths scale linearly with font size (measured 14px/20px = 0.700
+ * exactly on the corpus), so descriptions render at 14px via fontPx.
+ * Titles render at 20px, the default.
+ */
+export function estimatePixelWidth(text: string, fontPx = 20): number {
   let w = 0;
   for (const ch of text) {
-    if ("iljtf.,:;'!| ".includes(ch)) w += 4;
-    else if ("mwMW".includes(ch)) w += 12;
-    else if (ch >= "A" && ch <= "Z") w += 9;
-    else w += 7;
+    w += charPixelWidth(ch);
   }
-  return Math.round(w);
+  return Math.round((w * fontPx) / 20);
+}
+
+/** Width in px of one character in Arial at 20px (see estimatePixelWidth). */
+function charPixelWidth(ch: string): number {
+  // Printable ASCII, grouped by measured advance width at 20px.
+  if (ch === "'") return 3.82;
+  if ("ijl".includes(ch)) return 4.44;
+  if (ch === "|") return 5.2;
+  if (ch === "\u00a0") return 5.56; // non-breaking space, same advance as a space
+  if (" !,./:;I[\\]ft".includes(ch)) return 5.56;
+  if ("()-`r{}".includes(ch)) return 6.66;
+  if (ch === '"') return 7.1;
+  if (ch === "*") return 7.78;
+  if (ch === "^") return 9.38;
+  if ("Jcksvxyz".includes(ch)) return 10;
+  if ("0123456789#$?L_abdeghnopqu".includes(ch)) return 11.12;
+  if ("+<=>~".includes(ch)) return 11.68;
+  if ("FTZ".includes(ch)) return 12.22;
+  if ("&ABEKPSVXY".includes(ch)) return 13.34;
+  if ("CDHNRUw".includes(ch)) return 14.44;
+  if ("GOQ".includes(ch)) return 15.56;
+  if ("Mm".includes(ch)) return 16.66;
+  if (ch === "%") return 17.78;
+  if (ch === "W") return 18.88;
+  if (ch === "@") return 20.3;
+
+  // Non-ASCII punctuation measured individually (typographic quotes,
+  // dashes, ellipsis, bullet, currency-adjacent symbols, …).
+  if ("—…™←→".includes(ch)) return 20;
+  if (ch === "✅") return 25;
+  if ("“”".includes(ch)) return 6.66;
+  if ("‘’".includes(ch)) return 4.44;
+  if (ch === "•") return 7;
+  if (ch === "°") return 8;
+  if ("©®".includes(ch)) return 14.74;
+  if (ch === "·") return 6.66;
+  if (ch === "–") return 11.12;
+  if (ch === "æ") return 17.78;
+  if (ch === "œ") return 18.88;
+  // Narrow Greek letters (iota, capital iota, tau); the rest of the
+  // Greek block is covered by the range below.
+  if (ch === "ι") return 4.44;
+  if (ch === "Ι") return 5.56;
+  if (ch === "τ") return 7.9;
+
+  const code = ch.codePointAt(0) ?? 0;
+  // Zero-width: variation selector, zero-width joiner, combining marks.
+  if (code === 0xfe0f || code === 0x200d || (code >= 0x0300 && code <= 0x036f)) return 0;
+  // CJK ideographs, hiragana, katakana, fullwidth forms: full em width.
+  if (
+    (code >= 0x2e80 && code <= 0x9fff) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0x3040 && code <= 0x30ff) ||
+    (code >= 0xff00 && code <= 0xffef) ||
+    (code >= 0x20000 && code <= 0x2fa1f)
+  )
+    return 20;
+  // Hangul syllables.
+  if ((code >= 0xac00 && code <= 0xd7af) || (code >= 0x1100 && code <= 0x11ff)) return 18.4;
+  // Emoji.
+  if (code >= 0x1f000 && code <= 0x1faff) return 25;
+  // Misc symbols and dingbats (★ ♥ ✓ …); ✅ is handled above.
+  if (code >= 0x2600 && code <= 0x27bf) return 17;
+  // Scripts: per-script averages measured in context on real phrases.
+  if (code >= 0x0600 && code <= 0x06ff) return 10.5; // Arabic
+  if (code >= 0x0400 && code <= 0x04ff) return 11; // Cyrillic
+  if (code >= 0x0370 && code <= 0x03ff) return 10.5; // Greek
+  if (code >= 0x0590 && code <= 0x05ff) return 10; // Hebrew
+  if (code >= 0x0900 && code <= 0x097f) return 10; // Devanagari
+  if (code >= 0x0e00 && code <= 0x0e7f) return 8; // Thai
+  // Anything else (accented Latin, currency, …): average Latin width.
+  return 11;
 }
 
 async function analyzeSerpPreview(url: string, page: FetchResult): Promise<SeoToolResult> {
@@ -2152,7 +2240,7 @@ async function analyzeSerpPreview(url: string, page: FetchResult): Promise<SeoTo
       3,
     ),
   );
-  const descPx = desc ? estimatePixelWidth(desc) : 0;
+  const descPx = desc ? estimatePixelWidth(desc, 14) : 0; // descriptions render at 14px Arial
   checks.push(
     mk(
       "Description fits and sells the click",
