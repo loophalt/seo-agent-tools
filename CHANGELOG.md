@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validator (2026-11-30).
 
 ### Fixed
+- Hreflang HTTP Link annotations now accept `rel` and `hreflang` parameters
+  in either order, including quoted commas and relation lists. Added fixture
+  coverage for all hreflang check bands and header annotations (#90).
 - `skills/.expected-incomplete` still listed schema-gaps after its
   expansion merged, which failed the skill-format validator on main;
   the list is now empty (2026-11-30).
