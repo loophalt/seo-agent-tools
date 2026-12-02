@@ -1,8 +1,10 @@
 /**
- * Fixture-based tests for the 13 analyzers in ./seo-tools.ts, driven
+ * Fixture-based tests for the analyzers in ./seo-tools.ts, driven
  * through the public `runSeoCheck` dispatcher with a stubbed `fetch`
- * (see ./fixtures.ts). Canned HTML / headers / robots.txt / sitemap inputs
- * with expected findings and scores per analyzer.
+ * (see ./fixtures.ts). Covers the original 13 analyzers; the 5 newer
+ * ones (headings, readability, SERP preview, security headers, hreflang)
+ * are covered in ./new-tools.test.ts. Canned HTML / headers / robots.txt
+ * / sitemap inputs with expected findings and scores per analyzer.
  *
  * Scores below are hand-computed from the analyzer weights in
  * seo-tools.ts (pass = 1, warn = 0.5, fail = 0 of the check weight):
