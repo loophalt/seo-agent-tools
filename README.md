@@ -138,8 +138,8 @@ npm test            # compiles src/lib + tests, runs them with node:test
 `tools/package.json` pins Next.js + React (the versions the code's App Router
 usage needs) and `tools/tsconfig.json` wires up the `@/*` path alias the
 pages import through. The test suite covers the analyzer library in
-`tools/src/lib` — 107 tests (`analyzers.test.ts`, `robots-rfc9309.test.ts`,
-`seo-tools.test.ts`), all passing. CI (`.github/workflows/ci.yml`) runs the
+`tools/src/lib` — 123 tests (`analyzers.test.ts`, `robots-rfc9309.test.ts`,
+`seo-tools.test.ts`, `new-tools.test.ts`), all passing. CI (`.github/workflows/ci.yml`) runs the
 same typecheck and tests on every push to `main` and every pull request, plus
 a BotView smoke test (`python3 tools/botview.py audit https://example.com
 --json` must exit 0 with valid JSON). Issue and pull-request templates live
@@ -155,22 +155,22 @@ in `.github/`.
 - [`agents/SKILL.md`](agents/SKILL.md) — the complete agent suite: the
   orchestrator workflow plus all 14 specialist playbooks with their full
   checklists. Drop it into your own AI assistant setup and run audits with it.
-- [`skills/`](skills/) — the 8 standalone agent skills listed above.
-- [`tools/`](tools/) — the source code of the 13 checker tools that run live
-  on Frinjo (see **Source code** below), plus the BotView Python auditor.
+- [`skills/`](skills/) — the 10 standalone agent skills listed above.
+- [`tools/`](tools/) — the source code of the 18 checker tools
+  (see **Source code** below), plus the BotView Python auditor.
 - [`examples/sample-audit-report.md`](examples/sample-audit-report.md) — a
   real BotView audit of frinjo.me (2026-11-30, 100/100), so you can see the
   findings format — score breakdown, findings by severity, phased action
   plan — before running anything.
 - [`docs/index.html`](docs/index.html) — the GitHub Pages site,
   [rootsiemen.github.io/seo-agent-tools](https://rootsiemen.github.io/seo-agent-tools/),
-  with the 14 tools, the 8 skills and BotView on one page.
+  with the 19 tools, the 10 skills and BotView on one page.
 
 ## Source code
 
-The [`tools/`](tools/) folder holds the **exact source code of the 13 checker
-tools running live on [frinjo.me/seo](https://frinjo.me/seo)** — not a rewrite
-or a sample. (The 14th tool, Keyword Traffic Checker, predates this suite and
+The [`tools/`](tools/) folder holds the **exact source code of the 18 checker
+tools** — 13 running live on [frinjo.me/seo](https://frinjo.me/seo), with 5 more
+pending a live page — not a rewrite or a sample. (The 14th tool, Keyword Traffic Checker, predates this suite and
 lives in the main Frinjo codebase.) The folder mirrors the Next.js app layout
 the code was taken from:
 
@@ -184,7 +184,7 @@ tools/
 ├── tsconfig.test.json              — test-only config: compiles src/lib to .test-out
 └── src/
     ├── lib/
-    │   ├── seo-tools.ts            — all 13 analyzers in one module: fetch,
+    │   ├── seo-tools.ts            — all 18 analyzers in one module: fetch,
     │   │                             parse, run the checks, score the result
     │   ├── fixtures.ts             — shared fixtures for the tests
     │   ├── analyzers.test.ts       — tests for the analyzers

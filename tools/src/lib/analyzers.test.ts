@@ -1,5 +1,5 @@
 /**
- * Fixture-based tests for the 13 analyzers in ./seo-tools.ts, driven
+ * Fixture-based tests for the original 13 analyzers in ./seo-tools.ts, driven
  * through the public `runSeoCheck` dispatcher with a stubbed `fetch`
  * (see ./fixtures.ts). Canned HTML / headers / robots.txt / sitemap inputs
  * with expected findings and scores per analyzer.
