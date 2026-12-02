@@ -84,6 +84,24 @@ class RobotsFetchFailureTest(unittest.TestCase):
             v == "unknown (robots.txt fetch failed)"
             for v in r["ai_bots"].values()))
 
+    def test_robots_fetch_status_zero_loses_12_points(self):
+        # fetch() returns (0, "") when curl gets no HTTP response
+        # (e.g. DNS failure / connection refused): same as a None
+        # failure — no points, score drops by exactly 12.
+        self.stub(_audit_fixture(robots=(0, "")))
+        r = botview.audit("https://example.com")
+        by_name = {c["check"]: c for c in r["checks"]}
+        check = by_name["AI crawlers not blocked"]
+        self.assertFalse(check["ok"])
+        self.assertEqual(check["points"], 0)
+        self.assertEqual(check["max"], 12)
+        self.assertIn("robots.txt fetch failed", check["detail"])
+        self.assertEqual(r["score"], 88)
+        self.assertEqual(r["max"], 100)
+        self.assertTrue(all(
+            v == "unknown (robots.txt fetch failed)"
+            for v in r["ai_bots"].values()))
+
     def test_missing_robots_txt_still_allows_all_bots(self):
         # A genuine 404 / empty body means nothing is blocked, as before.
         self.stub(_audit_fixture(robots=(404, "")))
