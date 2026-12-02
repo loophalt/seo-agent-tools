@@ -235,7 +235,10 @@ def audit(base):
 
     # robots.txt — are AI crawlers let in?
     s_robots, robots = fetch(base + "/robots.txt")
-    if s_robots is None:
+    # curl reports "000" (status 0) when nothing answered, and a 5xx means
+    # the server could not serve robots.txt: neither can be verified, so
+    # only a real 2xx-4xx response is parsed (404 = no rules = allowed).
+    if not s_robots or s_robots >= 500:
         bot_rules = {b: "unknown (robots.txt fetch failed)" for b in AI_BOTS}
         add("AI crawlers not blocked", False,
             "robots.txt fetch failed — could not verify", 12)

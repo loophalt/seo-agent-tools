@@ -185,6 +185,17 @@ class AuditTest(unittest.TestCase):
         self.assertIn("fetch failed", check["detail"])
         self.assertEqual(set(r["ai_bots"].values()), {"unknown (robots.txt fetch failed)"})
 
+    def test_robots_status_zero_or_5xx_awards_zero_points(self):
+        for status in (0, 503):
+            with self.subTest(status=status):
+                self.stub(_audit_fixture(robots=(status, "")))
+                r = botview.audit("https://example.com")
+                self.assertEqual(r["score"], 88)
+                by_name = {c["check"]: c for c in r["checks"]}
+                check = by_name["AI crawlers not blocked"]
+                self.assertFalse(check["ok"])
+                self.assertEqual(check["points"], 0)
+
     def test_missing_robots_txt_404_still_allowed(self):
         self.stub(_audit_fixture(robots=(404, "")))
         r = botview.audit("https://example.com")
