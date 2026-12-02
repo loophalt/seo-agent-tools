@@ -197,11 +197,13 @@ def audit(base):
 
     # robots.txt — are AI crawlers let in?
     s_robots, robots = fetch(base + "/robots.txt")
-    if s_robots is None:
+    if s_robots is None or s_robots == 0:
         # The fetch failed entirely (DNS/connection error): the file was
         # never read, so awarding "not blocked" would be a false positive.
-        # A genuinely missing robots.txt (404 / empty body) still means
-        # nothing is blocked and keeps the old behaviour below.
+        # curl reports status 000 (i.e. 0) when it gets no HTTP response,
+        # so 0 is a failure too. A genuinely missing robots.txt
+        # (404 / empty body) still means nothing is blocked and keeps the
+        # old behaviour below.
         bot_rules = {b: "unknown (robots.txt fetch failed)"
                      for b in AI_BOTS}
         add("AI crawlers not blocked", False,
