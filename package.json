@@ -1,0 +1,1 @@
+{"description":"SEO checker tools and the BotView AI-visibility auditor — root scripts delegate into tools/","name":"seo-agent-tools","private":true,"scripts":{"install":"npm --prefix tools ci --include=dev","test":"npm --prefix tools test","typecheck":"npm --prefix tools run typecheck"},"version":"0.1.0"}

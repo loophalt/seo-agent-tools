@@ -11,23 +11,28 @@ Thanks for helping make this kit better. The bar here is simple: **everything in
 ## Development setup
 
 - **Prerequisites:** Node 20 and Python 3. (The checker tools are TypeScript/Next.js; BotView is Python.)
-- **Install:** dependencies live under `tools/` — there is no `package.json` at the repo root:
+- **Install:** from the repo root — the root `package.json` delegates into `tools/`:
   ```console
-  cd tools
-  npm ci
+  npm install
   ```
-- **Verify before pushing** — from `tools/`, run the typecheck and the test suite:
+  (`npm ci` at the root does the same clean, lockfile-exact install — the
+  root install script delegates to `npm ci` in `tools/`, including
+  devDependencies even when `NODE_ENV=production`. You can still work inside
+  `tools/` directly — `cd tools && npm ci` — the scripts there are
+  unchanged.)
+- **Verify before pushing** — from the repo root, run the typecheck and the full test suite:
   ```console
   npm run typecheck
   npm test
-  ```
-  For Python changes, also run the BotView unit tests (no network) and the smoke test from the repo root:
-  ```console
   python3 -m unittest discover -s tools -p "test_botview*.py" -v
+  python3 scripts/test_validate_skills.py
+  ```
+  For Python changes, also run the BotView smoke test (requires network access) from the repo root:
+  ```console
   python3 tools/botview.py audit https://example.com --json > botview-smoke.json
   python3 -m json.tool botview-smoke.json > /dev/null
   ```
-  CI (`.github/workflows/ci.yml`) runs the same checks on every pull request: the BotView smoke test, typecheck and the 107-test suite in `tools/`, and the SKILL.md structure check (see "Skill format" below).
+  CI (`.github/workflows/ci.yml`) runs the same checks on every pull request: the BotView smoke test, typecheck and the 123-test suite in `tools/`, and the SKILL.md structure check (see "Skill format" below).
 
 ## Skill format
 
