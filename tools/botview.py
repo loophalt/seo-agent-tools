@@ -234,12 +234,17 @@ def audit(base):
         "found" if s_full == 200 else "not present (optional)", 4)
 
     # robots.txt — are AI crawlers let in?
-    _, robots = fetch(base + "/robots.txt")
-    bot_rules = parse_robots(robots)
-    blocked = [b for b, v in bot_rules.items() if v == "blocked"]
-    add("AI crawlers not blocked", not blocked,
-        ("blocked: " + ", ".join(blocked)) if blocked
-        else "GPTBot, ClaudeBot, PerplexityBot… all allowed", 12)
+    s_robots, robots = fetch(base + "/robots.txt")
+    if s_robots is None:
+        bot_rules = {b: "unknown (robots.txt fetch failed)" for b in AI_BOTS}
+        add("AI crawlers not blocked", False,
+            "robots.txt fetch failed — could not verify", 12)
+    else:
+        bot_rules = parse_robots(robots)
+        blocked = [b for b, v in bot_rules.items() if v == "blocked"]
+        add("AI crawlers not blocked", not blocked,
+            ("blocked: " + ", ".join(blocked)) if blocked
+            else "GPTBot, ClaudeBot, PerplexityBot… all allowed", 12)
 
     # sitemap
     s_sm, sm = fetch(base + "/sitemap.xml")
