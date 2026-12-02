@@ -66,10 +66,11 @@ class RobotsFetchFailureTest(unittest.TestCase):
             return mapping.get(url, (404, ""))
         botview.fetch = fake_fetch
 
-    def test_robots_fetch_failure_loses_12_points(self):
-        # fetch() returns (None, <error string>) on DNS/connection failure.
-        self.stub(_audit_fixture(
-            robots=(None, "curl: (6) Could not resolve host")))
+    def _assert_fetch_failure(self, robots):
+        # Shared expectations for a robots.txt fetch failure: the
+        # "AI crawlers not blocked" check fails with 0/12 and every
+        # other check still passes, so the score drops by exactly 12.
+        self.stub(_audit_fixture(robots=robots))
         r = botview.audit("https://example.com")
         by_name = {c["check"]: c for c in r["checks"]}
         check = by_name["AI crawlers not blocked"]
@@ -77,30 +78,22 @@ class RobotsFetchFailureTest(unittest.TestCase):
         self.assertEqual(check["points"], 0)
         self.assertEqual(check["max"], 12)
         self.assertIn("robots.txt fetch failed", check["detail"])
-        # Every other check still passes, so the score drops by exactly 12.
         self.assertEqual(r["score"], 88)
         self.assertEqual(r["max"], 100)
         self.assertTrue(all(
             v == "unknown (robots.txt fetch failed)"
             for v in r["ai_bots"].values()))
 
+    def test_robots_fetch_failure_loses_12_points(self):
+        # fetch() returns (None, <error string>) on DNS/connection failure.
+        self._assert_fetch_failure(
+            (None, "curl: (6) Could not resolve host"))
+
     def test_robots_fetch_status_zero_loses_12_points(self):
         # fetch() returns (0, "") when curl gets no HTTP response
-        # (e.g. DNS failure / connection refused): same as a None
-        # failure — no points, score drops by exactly 12.
-        self.stub(_audit_fixture(robots=(0, "")))
-        r = botview.audit("https://example.com")
-        by_name = {c["check"]: c for c in r["checks"]}
-        check = by_name["AI crawlers not blocked"]
-        self.assertFalse(check["ok"])
-        self.assertEqual(check["points"], 0)
-        self.assertEqual(check["max"], 12)
-        self.assertIn("robots.txt fetch failed", check["detail"])
-        self.assertEqual(r["score"], 88)
-        self.assertEqual(r["max"], 100)
-        self.assertTrue(all(
-            v == "unknown (robots.txt fetch failed)"
-            for v in r["ai_bots"].values()))
+        # (e.g. DNS failure / connection refused): same as a None failure.
+        self._assert_fetch_failure((0, ""))
+
 
     def test_missing_robots_txt_still_allows_all_bots(self):
         # A genuine 404 / empty body means nothing is blocked, as before.
