@@ -27,7 +27,7 @@ Thanks for helping make this kit better. The bar here is simple: **everything in
   python3 -m unittest discover -s tools -p "test_botview*.py" -v
   python3 scripts/test_validate_skills.py
   ```
-  For Python changes, also run the BotView smoke test (no network) from the repo root:
+  For Python changes, also run the BotView smoke test (requires network access) from the repo root:
   ```console
   python3 tools/botview.py audit https://example.com --json > botview-smoke.json
   python3 -m json.tool botview-smoke.json > /dev/null
