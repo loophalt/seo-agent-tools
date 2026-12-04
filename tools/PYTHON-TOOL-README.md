@@ -36,6 +36,8 @@ python3 botview.py overview https://example.com --json
 - AI crawlers allowed in robots.txt — GPTBot, ChatGPT-User, ClaudeBot, Claude-Web, PerplexityBot, Google-Extended, CCBot, Bytespider
 - Sitemap present, with URL count
 
+The `view` output includes visible headings in reading order. Their text also counts toward the readable-text ratio in `audit`.
+
 ### What the overview checks
 
 `overview` discovers the site's sitemaps from `robots.txt` (`Sitemap:` lines,
