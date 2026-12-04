@@ -1,6 +1,6 @@
 # SEO Agent Tools
 
-[![CI](https://github.com/rootsiemen/seo-agent-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/rootsiemen/seo-agent-tools/actions/workflows/ci.yml)
+[![CI](https://github.com/loophalt/seo-agent-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/loophalt/seo-agent-tools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **19 checker tools + 10 agent skills + BotView** — the open-source toolkit behind [frinjo.me/seo](https://frinjo.me/seo).
@@ -14,7 +14,7 @@ that run — no guessed metrics, no invented figures.
 **Try the tools live:** [frinjo.me/seo](https://frinjo.me/seo) — paste a URL,
 get a report. No sign-up.
 
-**Docs site:** [rootsiemen.github.io/seo-agent-tools](https://rootsiemen.github.io/seo-agent-tools/) — the 19 tools, the 10 skills and BotView on one page.
+**Docs site:** [loophalt.github.io/seo-agent-tools](https://loophalt.github.io/seo-agent-tools/) — the 19 tools, the 10 skills and BotView on one page.
 
 > This repo is the merged home of the former **seo-agent-kit** (skills +
 > BotView), consolidated here on 2026-11-30 so everything lives in one place.
@@ -164,7 +164,7 @@ in `.github/`.
   findings format — score breakdown, findings by severity, phased action
   plan — before running anything.
 - [`docs/index.html`](docs/index.html) — the GitHub Pages site,
-  [rootsiemen.github.io/seo-agent-tools](https://rootsiemen.github.io/seo-agent-tools/),
+  [loophalt.github.io/seo-agent-tools](https://loophalt.github.io/seo-agent-tools/),
   with the 19 tools, the 10 skills and BotView on one page.
 
 ## Source code

@@ -96,4 +96,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Robots.txt parser verified against RFC 9309 and the gaps found were
   fixed (#23) (2026-11-30).
 
-[Unreleased]: https://github.com/rootsiemen/seo-agent-tools/commits/main
+[Unreleased]: https://github.com/loophalt/seo-agent-tools/commits/main
