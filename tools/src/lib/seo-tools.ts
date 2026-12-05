@@ -31,7 +31,8 @@ export type SeoToolId =
   | "readability"
   | "serp-preview"
   | "security-headers"
-  | "hreflang";
+  | "hreflang"
+  | "keyword-traffic";
 
 export const SEO_TOOL_IDS: SeoToolId[] = [
   "technical",
@@ -52,6 +53,7 @@ export const SEO_TOOL_IDS: SeoToolId[] = [
   "serp-preview",
   "security-headers",
   "hreflang",
+  "keyword-traffic",
 ];
 
 export type SeoCheckStatus = "pass" | "warn" | "fail";
@@ -1913,6 +1915,135 @@ async function analyzeBrief(keywordRaw: string, page: FetchResult | null, url: s
   return base;
 }
 
+/* ---------------- 19. Keyword traffic ---------------- */
+
+export type KeywordIntent = "informational" | "commercial" | "transactional" | "navigational" | "mixed";
+
+// Intent signal words, from the Keyword Research Agent playbook
+// (agents/SKILL.md): BOFU queries carry cost / price / best / vs /
+// near me / hire; question and guide words mark informational intent.
+const KEYWORD_INTENT_SIGNALS: { intent: KeywordIntent; words: string[] }[] = [
+  { intent: "informational", words: ["how", "what", "why", "when", "where", "guide", "guides", "tutorial", "tips", "examples", "meaning", "definition", "ideas", "steps"] },
+  { intent: "commercial", words: ["best", "top", "review", "reviews", "compare", "comparison", "vs", "versus", "alternative", "alternatives"] },
+  { intent: "transactional", words: ["buy", "price", "pricing", "cost", "costs", "cheap", "discount", "deal", "order", "hire", "quote", "near me"] },
+  { intent: "navigational", words: ["login", "sign in", "download", "official", "app"] },
+];
+
+/** The intent signal words a keyword contains, grouped by category. */
+export function keywordIntentSignals(keyword: string): { intent: KeywordIntent; words: string[] }[] {
+  const kw = ` ${keyword.toLowerCase().trim()} `;
+  return KEYWORD_INTENT_SIGNALS.map(({ intent, words }) => ({
+    intent,
+    words: words.filter((w) => kw.includes(` ${w} `)),
+  })).filter((s) => s.words.length > 0);
+}
+
+/** Search intent read from the keyword's wording alone — no volume data involved. */
+export function classifyKeywordIntent(keyword: string): KeywordIntent {
+  const found = keywordIntentSignals(keyword);
+  if (found.length === 0) return "informational";
+  if (found.length > 1) return "mixed";
+  return found[0].intent;
+}
+
+async function analyzeKeywordTraffic(keywordRaw: string, page: FetchResult | null, url: string): Promise<SeoToolResult> {
+  const keyword = keywordRaw.trim();
+  const kw = keyword.toLowerCase();
+  const cap = keyword.charAt(0).toUpperCase() + keyword.slice(1);
+  const words = keyword.split(/\s+/).filter(Boolean);
+  const intent = classifyKeywordIntent(keyword);
+  const signals = keywordIntentSignals(keyword);
+  const slug = kw.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const checks: WCheck[] = [];
+  checks.push(
+    mk(
+      "Keyword length",
+      words.length >= 2 && words.length <= 4 ? "pass" : "warn",
+      words.length === 1
+        ? `“${keyword}” is a single word — broad head terms are the hardest to rank for and the vaguest to write for. Add a qualifier (audience, place or problem) to make it targetable.`
+        : words.length <= 4
+          ? `“${keyword}” is ${words.length} words — a focused phrase a single page can own.`
+          : `“${keyword}” is ${words.length} words — very specific, so a page can match it exactly, but expect thin demand for the exact phrase; cover its shorter parent topic too.`,
+    ),
+  );
+  const looksLikeUrl = /https?:\/\/|www\./.test(keyword);
+  const badShape = keyword.length > 60 || looksLikeUrl || /[<>\/\\#?=]/.test(keyword);
+  checks.push(
+    mk(
+      "Keyword shape",
+      badShape ? "warn" : "pass",
+      keyword.length > 60
+        ? `The keyword is ${keyword.length} characters — over 60 is unlikely to be typed as one query; shorten it to the core phrase.`
+        : looksLikeUrl
+          ? "That looks like a URL, not a keyword — enter the phrase searchers type, without the domain."
+          : `“${keyword}” reads as a plain search phrase — no URL or markup characters to confuse matching.`,
+    ),
+  );
+  const intentDetail =
+    signals.length > 0
+      ? `Reads as ${intent} intent — signal word(s): ${signals.map((sg) => `${sg.intent} (${sg.words.join(", ")})`).join("; ")}. Match the page type to it: ${intent === "transactional" ? "a service or pricing page" : intent === "commercial" ? "a comparison or best-of page" : intent === "navigational" ? "the brand's own page" : intent === "mixed" ? "one clear page type — mixed signals mean searchers want different things" : "a guide that answers the question"}.`
+      : "No buying, comparison or question signal words — reads as a plain informational topic, so a guide that answers the question is the right page type.";
+  checks.push(mk("Search intent", "pass", intentDetail));
+  let currentWords = 0;
+  let occurrences = 0;
+  let density = "0";
+  if (page) {
+    const html = page.body;
+    const title = (getTitle(html) ?? "").toLowerCase();
+    const h1s = tagContents(html, "h1").map((h) => h.toLowerCase());
+    const h2s = tagContents(html, "h2").map((h) => h.toLowerCase());
+    const meta = (getMeta(html, "description") ?? "").toLowerCase();
+    const text = visibleText(html);
+    currentWords = text ? text.split(/\s+/).filter(Boolean).length : 0;
+    occurrences = kw ? text.toLowerCase().split(kw).length - 1 : 0;
+    density = currentWords ? ((occurrences / currentWords) * 100).toFixed(2) : "0";
+    const first100 = text.split(/\s+/).filter(Boolean).slice(0, 100).join(" ").toLowerCase();
+    checks.push(mk("Keyword in title", title.includes(kw) ? "pass" : "fail", title.includes(kw) ? `The title contains “${keyword}”.` : `The title does not contain “${keyword}” — a page cannot rank for a phrase its title never names.`, 2));
+    checks.push(mk("Keyword in H1", h1s.some((h) => h.includes(kw)) ? "pass" : "fail", h1s.some((h) => h.includes(kw)) ? "The H1 contains the keyword." : `No H1 contains “${keyword}” (H1s found: ${h1s.length}).`, 2));
+    checks.push(mk("Keyword in meta description", meta.includes(kw) ? "pass" : "warn", meta.includes(kw) ? "The meta description names the keyword — the snippet reads as relevant to the query." : "The meta description never names the keyword — the snippet will read as off-topic for this query."));
+    const slugInUrl = slug !== "" && page.finalUrl.toLowerCase().includes(slug);
+    checks.push(mk("Keyword in URL", slugInUrl ? "pass" : "warn", slugInUrl ? `The page URL contains the keyword slug “${slug}”.` : `The page URL does not contain “${slug}” — a keyword-bearing slug is a small, durable ranking signal.`));
+    checks.push(mk("Keyword in H2s", h2s.some((h) => h.includes(kw)) ? "pass" : "warn", h2s.some((h) => h.includes(kw)) ? "At least one H2 contains the keyword." : "No H2 mentions the keyword — weave it into 2–3 section headings naturally."));
+    checks.push(mk("Keyword in first 100 words", first100.includes(kw) ? "pass" : "warn", first100.includes(kw) ? "The keyword appears in the first 100 words — readers and crawlers meet it immediately." : "The keyword never appears in the first 100 words — open with the topic instead of burying it."));
+    checks.push(
+      mk("Keyword density", occurrences > 0 && Number(density) <= 2.5 ? "pass" : occurrences === 0 ? "fail" : "warn", `“${keyword}” appears ${occurrences} time(s) in ${currentWords.toLocaleString()} words (${density}% density). 0.5–2% is a natural range; never stuff.`),
+    );
+    checks.push(
+      mk("Current word count", currentWords >= 800 ? "pass" : currentWords >= 300 ? "warn" : "fail", `The page has ${currentWords.toLocaleString()} words. Thin pages rarely win a contested keyword — depth is how you out-cover the pages already ranking.`),
+    );
+  } else {
+    checks.push(mk("Mode", "warn", "Keyword-only check — no URL was provided, so no live ranking signals were measured. Add your page URL to check the keyword against your live page."));
+  }
+  const items: SeoResultItem[] = [
+    { label: "Target keyword", value: keyword },
+    { label: "Detected intent", value: signals.length > 0 ? `${intent} (${signals.map((sg) => sg.words.join(", ")).join(", ")})` : `${intent} (no signal words)` },
+    { label: "Keyword length", value: `${words.length} word(s), ${keyword.length} characters` },
+    { label: "Suggested title", value: `${cap}: The Complete Guide` },
+    { label: "Suggested H1", value: cap },
+    { label: "Search volume", value: "Not reported — this repo has no keyword-volume API, and figures are never guessed. Judge demand by intent and specificity, then verify in Search Console." },
+  ];
+  if (page) {
+    items.push({ label: "Occurrences on page", value: `${occurrences} in ${currentWords.toLocaleString()} words (${density}% density)` });
+  }
+  const base: SeoToolResult = {
+    tool: "keyword-traffic",
+    url: url || keyword,
+    finalUrl: page ? page.finalUrl : "",
+    fetchedAt: new Date().toISOString(),
+    score: 0,
+    checks: [],
+    summary: page
+      ? `“${keyword}” (${intent} intent): ${occurrences} mention(s) across ${currentWords.toLocaleString()} words (${density}% density) — ${failCount(checks) === 0 ? "the page is set up for this keyword." : `${failCount(checks)} check(s) need work — see below.`}`
+      : `“${keyword}” reads as ${intent} intent. No URL was provided, so this is a keyword-only read — add your page URL for the live ranking-signal checks.`,
+    items,
+  };
+  const max = checks.reduce((s, c) => s + c.weight, 0);
+  const got = checks.reduce((s, c) => s + c.weight * c.earned, 0);
+  base.score = max ? Math.round((got / max) * 100) : 70;
+  base.checks = checks.map(({ label, status, detail }) => ({ label, status, detail }));
+  return base;
+}
+
 /* ---------------- dispatcher ---------------- */
 
 export interface SeoCheckInput {
@@ -2429,11 +2560,11 @@ function baseResult(tool: SeoToolId, url: string): SeoToolResult {
 }
 
 export async function runSeoCheck(tool: SeoToolId, input: SeoCheckInput): Promise<SeoToolResult> {
-  // Content brief: keyword-driven, URL optional.
-  if (tool === "brief") {
+  // Keyword-driven tools: brief and keyword-traffic take a keyword, URL optional.
+  if (tool === "brief" || tool === "keyword-traffic") {
     const keyword = (input.keyword ?? "").trim();
     if (!keyword) {
-      return { ...baseResult(tool, ""), error: "Enter a keyword to build a brief for." };
+      return { ...baseResult(tool, ""), error: tool === "brief" ? "Enter a keyword to build a brief for." : "Enter a keyword to check traffic signals for." };
     }
     let page: FetchResult | null = null;
     const rawUrl = (input.url ?? "").trim();
@@ -2446,10 +2577,10 @@ export async function runSeoCheck(tool: SeoToolId, input: SeoCheckInput): Promis
         return { ...baseResult(tool, target), error: e instanceof SeoFetchError ? e.message : "Could not fetch that URL." };
       }
       if (page.status >= 400) {
-        return { ...baseResult(tool, target), error: `That URL returned HTTP ${page.status} — a brief needs a live page to analyse.` };
+        return { ...baseResult(tool, target), error: `That URL returned HTTP ${page.status} — ${tool === "brief" ? "a brief" : "a traffic check"} needs a live page to analyse.` };
       }
     }
-    return analyzeBrief(keyword, page, rawUrl);
+    return tool === "brief" ? analyzeBrief(keyword, page, rawUrl) : analyzeKeywordTraffic(keyword, page, rawUrl);
   }
 
   const rawUrl = (input.url ?? "").trim();

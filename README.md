@@ -138,14 +138,14 @@ npm test            # compiles src/lib + tests, runs them with node:test
 `tools/package.json` pins Next.js + React (the versions the code's App Router
 usage needs) and `tools/tsconfig.json` wires up the `@/*` path alias the
 pages import through. The test suite covers the analyzer library in
-`tools/src/lib` — 123 tests (`analyzers.test.ts`, `robots-rfc9309.test.ts`,
+`tools/src/lib` — 132 tests (`analyzers.test.ts`, `robots-rfc9309.test.ts`,
 `seo-tools.test.ts`, `new-tools.test.ts`), all passing. CI (`.github/workflows/ci.yml`) runs the
 same typecheck and tests on every push to `main` and every pull request, plus
 a BotView smoke test (`python3 tools/botview.py audit https://example.com
 --json` must exit 0 with valid JSON). Issue and pull-request templates live
 in `.github/`.
 
-> Note: the 17 tool pages and `SeoToolRunner` import two shared UI modules
+> Note: the 18 tool pages and `SeoToolRunner` import two shared UI modules
 > — `@/components/SeoToolPage` (the page shell) and `@/components/ui`
 > (the button primitives) — which now live in `tools/src/components/`, so
 > `npm run typecheck` passes on the whole `tools/` package.
@@ -156,8 +156,8 @@ in `.github/`.
   orchestrator workflow plus all 14 specialist playbooks with their full
   checklists. Drop it into your own AI assistant setup and run audits with it.
 - [`skills/`](skills/) — the 10 standalone agent skills listed above.
-- [`tools/`](tools/) — the source code of the 18 checker tools (17 with
-  pages in this repo — 13 live on Frinjo plus the 4 pages added here; 1
+- [`tools/`](tools/) — the source code of the 19 checker tools (18 with
+  pages in this repo — 13 live on Frinjo plus the 5 pages added here; 1
   pending a live page — see **Source code** below), plus the BotView
   Python auditor.
 - [`examples/sample-audit-report.md`](examples/sample-audit-report.md) — a
@@ -170,13 +170,14 @@ in `.github/`.
 
 ## Source code
 
-The [`tools/`](tools/) folder holds the **exact source code of the 18 checker
-tools** — 17 with pages in this repo (13 running live on
-[frinjo.me/seo](https://frinjo.me/seo) plus the 4 pages added here) and 1
+The [`tools/`](tools/) folder holds the **exact source code of the 19 checker
+tools** — 18 with pages in this repo (13 running live on
+[frinjo.me/seo](https://frinjo.me/seo) plus the 5 pages added here) and 1
 more pending a live page — not a rewrite
-or a sample. (The 14th tool, Keyword Traffic Checker, predates this suite and
-lives in the main Frinjo codebase.) The folder mirrors the Next.js app layout
-the code was taken from:
+or a sample. (The 14th tool, Keyword Traffic Checker, predates this suite —
+its page and analyzer now live here too; its Frinjo volume-data source was
+not ported, so no search-volume figures are reported.) The folder mirrors
+the Next.js app layout the code was taken from:
 
 ```
 tools/
@@ -188,7 +189,7 @@ tools/
 ├── tsconfig.test.json              — test-only config: compiles src/lib to .test-out
 └── src/
     ├── lib/
-    │   ├── seo-tools.ts            — all 18 analyzers in one module: fetch,
+    │   ├── seo-tools.ts            — all 19 analyzers in one module: fetch,
     │   │                             parse, run the checks, score the result
     │   ├── fixtures.ts             — shared fixtures for the tests
     │   ├── analyzers.test.ts       — tests for the analyzers
@@ -201,7 +202,7 @@ tools/
     │   ├── api/
     │   │   └── seo-check/route.ts  — the single API route every tool page
     │   │                             calls (GET ?url=<target>&tool=<id>)
-    │   └── <tool-slug>/page.tsx    — one page per tool, 17 in total:
+    │   └── <tool-slug>/page.tsx    — one page per tool, 18 in total:
     │       technical-seo-checker/      schema-checker/
     │       sitemap-checker/            on-page-seo-checker/
     │       meta-tag-checker/           robots-txt-checker/
@@ -210,7 +211,7 @@ tools/
     │       competitor-checker/         internal-link-checker/
     │       content-brief-generator/    heading-structure-checker/
     │       readability-checker/        serp-preview-checker/
-    │       security-headers-checker/
+    │       security-headers-checker/    keyword-traffic-checker/
     └── components/
         └── SeoToolRunner.tsx       — the shared client component: URL form,
                                       run state, and the scored results list
