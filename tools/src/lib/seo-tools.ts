@@ -2026,6 +2026,75 @@ export function countSyllables(word: string): number {
   return Math.max(1, groups ? groups.length : 1);
 }
 
+/**
+ * Spanish syllable counter. Spanish vowel groups follow different rules
+ * from English: two strong vowels (a, e, o) in a row are a hiatus (two
+ * syllables, e.g. "teatro"), an accented weak vowel (í, ú) breaks a
+ * diphthong ("día", "país"), a trailing y joins the previous vowel
+ * ("rey"), and an intervocalic h acts as a syllable boundary ("prohibir"
+ * is three syllables).
+ */
+export function countSyllablesEs(word: string): number {
+  const w = word.toLowerCase().replace(/[^a-záéíóúüñ]/g, "");
+  if (!w) return 0;
+  const vowels = "aeiouáéíóúü";
+  const strong = "aeoáéó";
+  let count = 0;
+  let inGroup = false;
+  let prevStrong = false;
+  let prevWeakAccented = false;
+  const chars = [...w];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    // A trailing y after a vowel joins the diphthong: rey, hoy, buey.
+    if (ch === "y" && i === chars.length - 1 && inGroup) continue;
+    if (!vowels.includes(ch)) {
+      inGroup = false;
+      prevStrong = false;
+      prevWeakAccented = false;
+      continue;
+    }
+    const weakAccented = ch === "í" || ch === "ú";
+    const isStrong = strong.includes(ch);
+    if (!inGroup) {
+      count++;
+    } else if (weakAccented || prevWeakAccented) {
+      // An accented weak vowel breaks the diphthong: día, país, río.
+      count++;
+    } else if (isStrong && prevStrong) {
+      // Two strong vowels are a hiatus: teatro, poeta, aéreo.
+      count++;
+    }
+    inGroup = true;
+    prevStrong = isStrong;
+    prevWeakAccented = weakAccented;
+  }
+  return Math.max(1, count);
+}
+
+export type DetectedLanguage = "en" | "es" | "other";
+
+/**
+ * Best-effort language detection for readability calibration. "other" is
+ * text dominated by a non-Latin script (Arabic, CJK, Cyrillic, ...), where
+ * syllable counting is meaningless. "es" is Spanish, signalled by ñ, ¿, ¡
+ * or a high ratio of accented words. Anything else is treated as English.
+ * Accent-free Spanish is indistinguishable from English by this heuristic
+ * and falls back to "en".
+ */
+export function detectTextLanguage(text: string): DetectedLanguage {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0) return "en";
+  const nonLatin = letters.filter((ch) => !/\p{Script=Latin}/u.test(ch)).length;
+  if (nonLatin / letters.length > 0.2) return "other";
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "en";
+  if (/[ñÑ¿¡]/.test(text)) return "es";
+  const accented = words.filter((w) => /[àáâãäåèéêëìíîïòóôõöùúûüýÿ]/i.test(w)).length;
+  if (accented / words.length >= 0.05) return "es";
+  return "en";
+}
+
 export interface ReadabilityStats {
   words: number;
   sentences: number;
@@ -2033,6 +2102,8 @@ export interface ReadabilityStats {
   flesch: number;
   grade: number;
   avgSentenceWords: number;
+  /** Detected language of the text: English, Spanish, or non-Latin script. */
+  language: DetectedLanguage;
 }
 
 export function readabilityStats(text: string): ReadabilityStats {
@@ -2041,7 +2112,9 @@ export function readabilityStats(text: string): ReadabilityStats {
     1,
     text.split(/[.!?]+/).filter((s) => s.trim().length > 0).length,
   );
-  const syllables = words.reduce((s, w) => s + countSyllables(w), 0);
+  const language = detectTextLanguage(text);
+  const counter = language === "es" ? countSyllablesEs : countSyllables;
+  const syllables = words.reduce((s, w) => s + counter(w), 0);
   const n = words.length;
   const flesch = n ? 206.835 - 1.015 * (n / sentences) - 84.6 * (syllables / n) : 0;
   const grade = n ? 0.39 * (n / sentences) + 11.8 * (syllables / n) - 15.59 : 0;
@@ -2052,6 +2125,7 @@ export function readabilityStats(text: string): ReadabilityStats {
     flesch: Math.round(flesch),
     grade: Math.round(grade * 10) / 10,
     avgSentenceWords: n ? Math.round((n / sentences) * 10) / 10 : 0,
+    language,
   };
 }
 
@@ -2089,6 +2163,18 @@ async function analyzeReadability(url: string, page: FetchResult): Promise<SeoTo
       `Flesch–Kincaid grade ${stats.grade}. Web content that converts usually sits at grade 7–9.`,
     ),
   );
+  if (stats.language !== "en") {
+    checks.push(
+      mk(
+        "Language calibration",
+        "warn",
+        stats.language === "es"
+          ? "Text detected as Spanish. Syllables use Spanish vowel-group rules, but the Flesch score itself is English-calibrated — treat it as a rough guide, not a precise grade."
+          : "Text uses a non-Latin script. The Flesch score is English-calibrated and syllable counts are approximate — treat the score as indicative only.",
+        1,
+      ),
+    );
+  }
   const items: SeoResultItem[] = [
     { label: "Words", value: String(stats.words) },
     { label: "Sentences", value: String(stats.sentences) },
@@ -2096,12 +2182,24 @@ async function analyzeReadability(url: string, page: FetchResult): Promise<SeoTo
     { label: "Grade level", value: String(stats.grade), status: stats.grade <= 9 ? "pass" : stats.grade <= 12 ? "warn" : "fail" },
     { label: "Avg words / sentence", value: String(stats.avgSentenceWords), status: stats.avgSentenceWords <= 20 ? "pass" : "warn" },
   ];
+  if (stats.language !== "en") {
+    items.push({
+      label: "Language",
+      value: stats.language === "es" ? "Spanish (detected)" : "Non-Latin script (detected)",
+      status: "warn",
+    });
+  }
   return finish(
     "readability",
     url,
     page,
     checks,
-    `Readability: Flesch ${stats.flesch}/100, grade ${stats.grade}, ${stats.avgSentenceWords} words per sentence over ${stats.words} words.`,
+    `Readability: Flesch ${stats.flesch}/100, grade ${stats.grade}, ${stats.avgSentenceWords} words per sentence over ${stats.words} words.` +
+      (stats.language === "es"
+        ? " Score is English-calibrated; Spanish text detected."
+        : stats.language === "other"
+          ? " Score is English-calibrated; non-Latin text detected."
+          : ""),
     { items },
   );
 }

@@ -10,6 +10,8 @@ import {
   collectHeadings,
   collectSecurityHeaders,
   countSyllables,
+  countSyllablesEs,
+  detectTextLanguage,
   estimatePixelWidth,
   extractMetaDescription,
   extractTitle,
@@ -68,6 +70,55 @@ describe("countSyllables", () => {
   });
 });
 
+describe("countSyllablesEs", () => {
+  it("counts Spanish vowel groups, including diphthongs", () => {
+    assert.equal(countSyllablesEs("hola"), 2);
+    assert.equal(countSyllablesEs("casa"), 2);
+    assert.equal(countSyllablesEs("español"), 3);
+    assert.equal(countSyllablesEs("bueno"), 2);
+    assert.equal(countSyllablesEs("gracias"), 2);
+    assert.equal(countSyllablesEs("murciélago"), 4);
+  });
+
+  it("splits strong-vowel hiatus and accent-broken diphthongs", () => {
+    assert.equal(countSyllablesEs("teatro"), 3);
+    assert.equal(countSyllablesEs("poeta"), 3);
+    assert.equal(countSyllablesEs("día"), 2);
+    assert.equal(countSyllablesEs("país"), 2);
+    assert.equal(countSyllablesEs("aéreo"), 4);
+  });
+
+  it("treats a trailing y and an intervocalic h as syllable boundaries", () => {
+    assert.equal(countSyllablesEs("rey"), 1);
+    assert.equal(countSyllablesEs("hoy"), 1);
+    assert.equal(countSyllablesEs("prohibir"), 3);
+    assert.equal(countSyllablesEs("ahora"), 3);
+  });
+
+  it("returns 0 for non-words", () => {
+    assert.equal(countSyllablesEs("123"), 0);
+    assert.equal(countSyllablesEs(""), 0);
+  });
+});
+
+describe("detectTextLanguage", () => {
+  it("reports plain prose as English", () => {
+    assert.equal(detectTextLanguage("The cat sat on the mat. The dog ran to the park."), "en");
+    assert.equal(detectTextLanguage(""), "en");
+  });
+
+  it("detects Spanish from ñ, inverted punctuation or accented words", () => {
+    assert.equal(detectTextLanguage("Este niño come pan."), "es");
+    assert.equal(detectTextLanguage("¿Cómo estás?"), "es");
+    assert.equal(detectTextLanguage("El rápido zorro marrón salta sobre el perro perezoso."), "es");
+  });
+
+  it("detects non-Latin scripts as other", () => {
+    assert.equal(detectTextLanguage("这是一个测试。这是另一个测试。"), "other");
+    assert.equal(detectTextLanguage("هذا نص عربي للاختبار."), "other");
+  });
+});
+
 describe("readabilityStats", () => {
   it("scores simple prose as easy to read", () => {
     const text =
@@ -90,6 +141,28 @@ describe("readabilityStats", () => {
     const s = readabilityStats("");
     assert.equal(s.words, 0);
     assert.equal(s.avgSentenceWords, 0);
+  });
+
+  it("uses the Spanish syllable counter for Spanish text", () => {
+    const text = "El gato se sentó en la alfombra. La casa es grande y bonita.";
+    const s = readabilityStats(text);
+    assert.equal(s.language, "es");
+    assert.equal(s.words, 13);
+    assert.equal(s.sentences, 2);
+    // The English counter undercounts this to 19 (sentó and grande lose a
+    // syllable each to the silent-e rule and accent stripping).
+    assert.equal(s.syllables, 21);
+    assert.equal(s.flesch, 64);
+  });
+
+  it("flags non-Latin text instead of scoring it as English", () => {
+    const s = readabilityStats("这是一个测试。这是另一个测试。");
+    assert.equal(s.language, "other");
+  });
+
+  it("reports English for plain prose", () => {
+    const s = readabilityStats("The cat sat on the mat. The dog ran to the park.");
+    assert.equal(s.language, "en");
   });
 });
 
