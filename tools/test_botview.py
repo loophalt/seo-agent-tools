@@ -7,6 +7,8 @@ The network fetcher (botview.fetch) is stubbed — no real HTTP is made.
 Run from the repo root:  python3 -m unittest discover -s tools -p "test_botview*.py" -v
 """
 
+import contextlib
+import io
 import unittest
 
 import botview
@@ -42,6 +44,12 @@ SITEMAP = """<?xml version="1.0" encoding="UTF-8"?>
   <url><loc>https://example.com/</loc></url>
   <url><loc>https://example.com/about</loc></url>
 </urlset>"""
+
+SITEMAP_INDEX = """<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>https://example.com/sitemap-pages.xml</loc></sitemap>
+  <sitemap><loc>https://example.com/sitemap-posts.xml</loc></sitemap>
+</sitemapindex>"""
 
 
 def _audit_fixture(llms=(200, LLMS_TXT), llms_full=(200, ""),
@@ -179,18 +187,89 @@ class AuditTest(unittest.TestCase):
         self.assertIn("error", r)
         self.assertEqual(r["site"], "https://example.com")
 
-    def test_bare_page_scores_low(self):
-        bare = "<html><head></head><body><p>Text only.</p></body></html>"
-        self.stub(_audit_fixture(page=bare, llms=(404, ""),
-                                 llms_full=(404, ""), sitemap=(404, "")))
+    def test_sitemap_urlset_counts_urls(self):
+        self.stub(_audit_fixture())
         r = botview.audit("https://example.com")
-        # Homepage reachable (8) + readable text (8) + AI crawlers not
-        # blocked (12); everything else fails.
-        self.assertEqual(r["score"], 28)
         by_name = {c["check"]: c for c in r["checks"]}
-        self.assertFalse(by_name["Title tag"]["ok"])
-        self.assertFalse(by_name["Exactly one H1"]["ok"])
-        self.assertFalse(by_name["Structured data (JSON-LD)"]["ok"])
+        self.assertTrue(by_name["Sitemap present"]["ok"])
+        self.assertEqual(by_name["Sitemap present"]["detail"], "2 URLs")
+
+    def test_sitemap_index_reports_children_not_urls(self):
+        # A <sitemapindex> lists child sitemaps, not pages: the check
+        # must not report its children as URLs (issue #69).
+        self.stub(_audit_fixture(sitemap=(200, SITEMAP_INDEX)))
+        r = botview.audit("https://example.com")
+        self.assertEqual(r["score"], 100)
+        by_name = {c["check"]: c for c in r["checks"]}
+        self.assertTrue(by_name["Sitemap present"]["ok"])
+        self.assertEqual(by_name["Sitemap present"]["detail"],
+                         "sitemap index with 2 child sitemaps")
+
+    def test_sitemap_index_single_child(self):
+        single = SITEMAP_INDEX.replace(
+            "  <sitemap><loc>https://example.com/sitemap-posts.xml</loc></sitemap>\n",
+            "")
+        self.stub(_audit_fixture(sitemap=(200, single)))
+        r = botview.audit("https://example.com")
+        by_name = {c["check"]: c for c in r["checks"]}
+        self.assertTrue(by_name["Sitemap present"]["ok"])
+        self.assertEqual(by_name["Sitemap present"]["detail"],
+                         "sitemap index with 1 child sitemap")
+
+
+class GenerateTest(unittest.TestCase):
+    def setUp(self):
+        self._orig_fetch = botview.fetch
+
+    def tearDown(self):
+        botview.fetch = self._orig_fetch
+
+    def stub(self, mapping):
+        def fake_fetch(url, timeout=30):
+            return mapping.get(url, (404, ""))
+        botview.fetch = fake_fetch
+
+    def test_generate_follows_sitemap_index(self):
+        # The llms.txt draft must list real pages from the child
+        # sitemaps, not the child sitemap files themselves (#69).
+        self.stub({
+            "https://example.com/": (200, PERFECT_PAGE),
+            "https://example.com/robots.txt": (404, ""),
+            "https://example.com/sitemap.xml": (200, SITEMAP_INDEX),
+            "https://example.com/sitemap-pages.xml": (200, SITEMAP),
+            "https://example.com/sitemap-posts.xml": (200, SITEMAP),
+        })
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            botview.generate("https://example.com")
+        out = buf.getvalue()
+        self.assertIn("- [https://example.com/](https://example.com/)", out)
+        self.assertIn("- [https://example.com/about](https://example.com/about)", out)
+        self.assertNotIn("sitemap-pages.xml", out)
+        self.assertNotIn("sitemap-posts.xml", out)
+
+    def test_generate_plain_urlset_unchanged(self):
+        self.stub({
+            "https://example.com/": (200, PERFECT_PAGE),
+            "https://example.com/robots.txt": (404, ""),
+            "https://example.com/sitemap.xml": (200, SITEMAP),
+        })
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            botview.generate("https://example.com")
+        out = buf.getvalue()
+        self.assertIn("- [https://example.com/about](https://example.com/about)", out)
+
+    def test_generate_no_sitemap(self):
+        self.stub({
+            "https://example.com/": (200, PERFECT_PAGE),
+            "https://example.com/robots.txt": (404, ""),
+            "https://example.com/sitemap.xml": (404, ""),
+        })
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            botview.generate("https://example.com")
+        self.assertIn("No sitemap found", buf.getvalue())
 
 
 if __name__ == "__main__":

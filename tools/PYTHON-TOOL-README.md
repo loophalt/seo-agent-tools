@@ -16,7 +16,7 @@ python3 botview.py audit https://example.com --json
 # The page as plain text — what an LLM actually reads
 python3 botview.py view https://example.com
 
-# Draft an llms.txt from the site's sitemap
+# Draft an llms.txt from the site's sitemap (follows sitemap indexes)
 python3 botview.py generate https://example.com
 
 # Site overview — crawl a sample of the sitemap and score the whole site
@@ -34,7 +34,7 @@ python3 botview.py overview https://example.com --json
 - Readable-text ratio (real content vs. page weight)
 - `llms.txt` present, valid, and **containing real markdown links** (bare paths fail)
 - AI crawlers allowed in robots.txt — GPTBot, ChatGPT-User, ClaudeBot, Claude-Web, PerplexityBot, Google-Extended, CCBot, Bytespider
-- Sitemap present, with URL count
+- Sitemap present, with URL count (a sitemap index reports its child sitemaps, not pages)
 
 ### What the overview checks
 
