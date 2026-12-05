@@ -121,6 +121,38 @@ class ParseRobotsTest(unittest.TestCase):
         self.assertEqual(verdicts["GPTBot"], "blocked")
         self.assertEqual(verdicts["ClaudeBot"], "allowed (not blocked)")
 
+    def test_later_group_does_not_block_an_earlier_agent(self):
+        verdicts = botview.parse_robots(
+            "User-agent: GPTBot\nDisallow: /private\n\n"
+            "User-agent: *\nDisallow: /\n"
+        )
+        self.assertEqual(verdicts["GPTBot"], "allowed (not blocked)")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
+    def test_root_disallow_stays_blocked_after_narrow_disallow(self):
+        verdicts = botview.parse_robots(
+            "User-agent: GPTBot\nDisallow: /\nDisallow: /private\n"
+        )
+        self.assertEqual(verdicts["GPTBot"], "blocked")
+
+    def test_specific_allow_group_takes_precedence_over_wildcard(self):
+        verdicts = botview.parse_robots(
+            "User-agent: GPTBot\nAllow: /\n\n"
+            "User-agent: *\nDisallow: /\n"
+        )
+        self.assertEqual(verdicts["GPTBot"], "allowed (not blocked)")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
+    def test_sitemap_does_not_split_user_agent_group(self):
+        verdicts = botview.parse_robots(
+            "User-agent: GPTBot\n"
+            "Sitemap: https://example.com/sitemap.xml\n"
+            "User-agent: ClaudeBot\n"
+            "Disallow: /\n"
+        )
+        self.assertEqual(verdicts["GPTBot"], "blocked")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
     def test_path_disallow_is_not_a_block(self):
         # Only "Disallow: /" counts as blocking an AI crawler.
         verdicts = botview.parse_robots("User-agent: *\nDisallow: /admin/\n")
