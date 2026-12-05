@@ -173,6 +173,34 @@ class AuditTest(unittest.TestCase):
         self.assertIn("GPTBot", by_name["AI crawlers not blocked"]["detail"])
         self.assertEqual(set(r["ai_bots"].values()), {"blocked"})
 
+    def test_robots_fetch_failure_loses_12_points(self):
+        # robots.txt fetch failed outright (DNS/connection error): the
+        # audit must not award "AI crawlers not blocked" for a file it
+        # never read (issue #104).
+        self.stub(_audit_fixture(
+            robots=(None, "curl: (6) Could not resolve host")))
+        r = botview.audit("https://example.com")
+        self.assertEqual(r["score"], 88)
+        by_name = {c["check"]: c for c in r["checks"]}
+        check = by_name["AI crawlers not blocked"]
+        self.assertFalse(check["ok"])
+        self.assertEqual(check["points"], 0)
+        self.assertEqual(check["max"], 12)
+        self.assertIn("fetch failed", check["detail"])
+        self.assertTrue(all(v == "unknown (robots.txt fetch failed)"
+                            for v in r["ai_bots"].values()))
+
+    def test_missing_robots_txt_still_allows_all_bots(self):
+        # A genuinely missing robots.txt (404) still means nothing is
+        # blocked, as before (issue #104).
+        self.stub(_audit_fixture(robots=(404, "")))
+        r = botview.audit("https://example.com")
+        by_name = {c["check"]: c for c in r["checks"]}
+        self.assertTrue(by_name["AI crawlers not blocked"]["ok"])
+        self.assertEqual(by_name["AI crawlers not blocked"]["points"], 12)
+        self.assertTrue(all(v == "unknown (no robots.txt)"
+                            for v in r["ai_bots"].values()))
+
     def test_unreachable_homepage_returns_error(self):
         self.stub(_audit_fixture(page_status=None, page="connection refused"))
         r = botview.audit("https://example.com")
