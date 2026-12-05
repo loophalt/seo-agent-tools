@@ -234,12 +234,20 @@ def audit(base):
         "found" if s_full == 200 else "not present (optional)", 4)
 
     # robots.txt — are AI crawlers let in?
-    _, robots = fetch(base + "/robots.txt")
-    bot_rules = parse_robots(robots)
-    blocked = [b for b, v in bot_rules.items() if v == "blocked"]
-    add("AI crawlers not blocked", not blocked,
-        ("blocked: " + ", ".join(blocked)) if blocked
-        else "GPTBot, ClaudeBot, PerplexityBot… all allowed", 12)
+    s_robots, robots = fetch(base + "/robots.txt")
+    # curl reports "000" (status 0) when nothing answered, and a 5xx means
+    # the server could not serve robots.txt: neither can be verified, so
+    # only a real 2xx-4xx response is parsed (404 = no rules = allowed).
+    if not s_robots or s_robots >= 500:
+        bot_rules = {b: "unknown (robots.txt fetch failed)" for b in AI_BOTS}
+        add("AI crawlers not blocked", False,
+            "robots.txt fetch failed — could not verify", 12)
+    else:
+        bot_rules = parse_robots(robots)
+        blocked = [b for b, v in bot_rules.items() if v == "blocked"]
+        add("AI crawlers not blocked", not blocked,
+            ("blocked: " + ", ".join(blocked)) if blocked
+            else "GPTBot, ClaudeBot, PerplexityBot… all allowed", 12)
 
     # sitemap
     s_sm, sm = fetch(base + "/sitemap.xml")
