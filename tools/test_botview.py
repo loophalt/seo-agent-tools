@@ -132,6 +132,38 @@ class ParseRobotsTest(unittest.TestCase):
         verdicts = botview.parse_robots(robots)
         self.assertEqual(verdicts["GPTBot"], "blocked")
 
+    def test_group_rules_do_not_leak_across_groups(self):
+        # Issue #71: GPTBot's group only disallows /private; the later
+        # wildcard group blocks everything. Per RFC 9309 GPTBot uses its
+        # own group only, so it is not blocked.
+        robots = ("User-agent: GPTBot\nDisallow: /private\n\n"
+                  "User-agent: *\nDisallow: /\n")
+        verdicts = botview.parse_robots(robots)
+        self.assertEqual(verdicts["GPTBot"], "allowed (not blocked)")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
+    def test_wildcard_group_first_then_named_group(self):
+        robots = ("User-agent: *\nDisallow: /\n\n"
+                  "User-agent: GPTBot\nDisallow: /private\n")
+        verdicts = botview.parse_robots(robots)
+        self.assertEqual(verdicts["GPTBot"], "allowed (not blocked)")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
+    def test_consecutive_user_agents_share_one_group(self):
+        robots = ("User-agent: GPTBot\nUser-agent: ClaudeBot\n"
+                  "Disallow: /\n")
+        verdicts = botview.parse_robots(robots)
+        self.assertEqual(verdicts["GPTBot"], "blocked")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+        self.assertEqual(verdicts["PerplexityBot"], "allowed (not blocked)")
+
+    def test_allow_line_ends_group(self):
+        robots = ("User-agent: GPTBot\nAllow: /\n\n"
+                  "User-agent: *\nDisallow: /\n")
+        verdicts = botview.parse_robots(robots)
+        self.assertEqual(verdicts["GPTBot"], "allowed (not blocked)")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
 
 class AuditTest(unittest.TestCase):
     def setUp(self):
@@ -172,6 +204,24 @@ class AuditTest(unittest.TestCase):
         self.assertFalse(by_name["AI crawlers not blocked"]["ok"])
         self.assertIn("GPTBot", by_name["AI crawlers not blocked"]["detail"])
         self.assertEqual(set(r["ai_bots"].values()), {"blocked"})
+
+    def test_grouped_robots_do_not_report_named_bot_blocked(self):
+        # Issue #71: the wildcard group blocks every bot except GPTBot,
+        # whose own group only disallows /private. The 12-point check
+        # still fails (other bots really are blocked), but GPTBot must
+        # not be named in the blocked list.
+        robots = ("User-agent: GPTBot\nDisallow: /private\n\n"
+                  "User-agent: *\nDisallow: /\n")
+        self.stub(_audit_fixture(robots=(200, robots)))
+        r = botview.audit("https://example.com")
+        self.assertEqual(r["score"], 88)
+        self.assertEqual(r["ai_bots"]["GPTBot"], "allowed (not blocked)")
+        by_name = {c["check"]: c for c in r["checks"]}
+        self.assertFalse(by_name["AI crawlers not blocked"]["ok"])
+        self.assertNotIn("GPTBot",
+                         by_name["AI crawlers not blocked"]["detail"])
+        self.assertIn("ClaudeBot",
+                      by_name["AI crawlers not blocked"]["detail"])
 
     def test_unreachable_homepage_returns_error(self):
         self.stub(_audit_fixture(page_status=None, page="connection refused"))
