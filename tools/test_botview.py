@@ -132,6 +132,32 @@ class ParseRobotsTest(unittest.TestCase):
         verdicts = botview.parse_robots(robots)
         self.assertEqual(verdicts["GPTBot"], "blocked")
 
+    def test_rules_do_not_leak_across_groups(self):
+        # Issue #71 (RFC 9309): a bot with its own group uses that
+        # group only — the "*" group's Disallow: / must not block it.
+        robots = ("User-agent: GPTBot\nDisallow: /private\n\n"
+                  "User-agent: *\nDisallow: /\n")
+        verdicts = botview.parse_robots(robots)
+        self.assertEqual(verdicts["GPTBot"], "allowed (not blocked)")
+        # Bots with no group of their own still follow the wildcard.
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+
+    def test_multi_agent_group_shares_rules(self):
+        # Consecutive User-agent lines belong to a single group.
+        robots = ("User-agent: GPTBot\nUser-agent: ClaudeBot\n"
+                  "Disallow: /\n")
+        verdicts = botview.parse_robots(robots)
+        self.assertEqual(verdicts["GPTBot"], "blocked")
+        self.assertEqual(verdicts["ClaudeBot"], "blocked")
+        self.assertEqual(verdicts["PerplexityBot"], "allowed (not blocked)")
+
+    def test_same_bot_in_two_groups_merges(self):
+        # Groups naming the same bot merge: a block in either applies.
+        robots = ("User-agent: GPTBot\nDisallow: /private\n\n"
+                  "User-agent: GPTBot\nDisallow: /\n")
+        verdicts = botview.parse_robots(robots)
+        self.assertEqual(verdicts["GPTBot"], "blocked")
+
 
 class AuditTest(unittest.TestCase):
     def setUp(self):
