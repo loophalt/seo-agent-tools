@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Keyword Traffic Checker (fixes #6, 2026-12-05): the 14th tool's page
+  and analyzer now live in `tools/src/` — `keyword-traffic-checker/page.tsx`
+  plus a `keyword-traffic` analyzer in `seo-tools.ts` (keyword length /
+  shape / intent from the Keyword Research Agent's signal words, and live
+  ranking-signal checks against an optional page URL). No search-volume
+  figures are reported: this repo has no keyword-volume API, and the
+  original Frinjo volume-data source was not ported.
 - Competitor-study wave 2 (2026-11-30): the Images checker now
   fetches the actual image files (up to 12 unique srcs) — broken
   images (HTTP ≥ 400 / unreachable) and file weight (>200 KB) are

@@ -1,12 +1,14 @@
 /**
- * Tests for the four analyzers added in the 2026-11-30 expansion:
- * headings, readability, serp-preview and security-headers. Only the pure
- * helpers are exercised here — the analyzers themselves are thin wrappers
- * over these helpers plus the shared fetch layer.
+ * Tests for the pure helpers of the analyzers added in the 2026-11-30
+ * expansion (headings, readability, serp-preview, security-headers) and
+ * the keyword-traffic analyzer (fixes #6). Only the pure helpers are
+ * exercised here — the analyzers themselves are thin wrappers over these
+ * helpers plus the shared fetch layer.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  classifyKeywordIntent,
   collectHeadings,
   collectSecurityHeaders,
   countSyllables,
@@ -16,6 +18,7 @@ import {
   extractPageLanguage,
   extractTitle,
   extractVisibleText,
+  keywordIntentSignals,
   readabilityStats,
   SECURITY_HEADER_NAMES,
 } from "./seo-tools";
@@ -248,5 +251,43 @@ describe("collectSecurityHeaders", () => {
     assert.equal(byName.get("strict-transport-security"), "max-age=63072000");
     assert.equal(byName.get("x-content-type-options"), "nosniff");
     assert.equal(byName.get("content-security-policy"), null);
+  });
+});
+
+describe("classifyKeywordIntent", () => {
+  it("reads buying words as commercial intent", () => {
+    assert.equal(classifyKeywordIntent("best plumber austin"), "commercial");
+    assert.equal(classifyKeywordIntent("plumber vs electrician"), "commercial");
+  });
+
+  it("reads question words as informational intent", () => {
+    assert.equal(classifyKeywordIntent("how to fix a leaky tap"), "informational");
+    assert.equal(classifyKeywordIntent("what is technical seo"), "informational");
+  });
+
+  it("reads price and near-me words as transactional intent", () => {
+    assert.equal(classifyKeywordIntent("emergency plumber near me"), "transactional");
+    assert.equal(classifyKeywordIntent("plumber cost per hour"), "transactional");
+  });
+
+  it("reads two categories as mixed intent", () => {
+    assert.equal(classifyKeywordIntent("best plumber price"), "mixed");
+  });
+
+  it("defaults a bare topic keyword to informational", () => {
+    assert.equal(classifyKeywordIntent("seo audit"), "informational");
+  });
+});
+
+describe("keywordIntentSignals", () => {
+  it("groups the matched signal words by category", () => {
+    assert.deepEqual(keywordIntentSignals("best cheap plumber"), [
+      { intent: "commercial", words: ["best"] },
+      { intent: "transactional", words: ["cheap"] },
+    ]);
+  });
+
+  it("returns an empty list when nothing matches", () => {
+    assert.deepEqual(keywordIntentSignals("plumber"), []);
   });
 });
