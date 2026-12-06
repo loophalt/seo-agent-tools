@@ -189,8 +189,8 @@ describe("collectLinks", () => {
 });
 
 describe("SEO_TOOL_IDS", () => {
-  it("lists all 18 analyzers", () => {
-    assert.equal(SEO_TOOL_IDS.length, 18);
+  it("lists all 19 analyzers", () => {
+    assert.equal(SEO_TOOL_IDS.length, 19);
     assert.deepEqual([...SEO_TOOL_IDS].sort(), [
       "ai-readiness",
       "backlinks",
@@ -200,6 +200,7 @@ describe("SEO_TOOL_IDS", () => {
       "hreflang",
       "images",
       "internal",
+      "keyword-traffic",
       "local",
       "metatags",
       "onpage",
