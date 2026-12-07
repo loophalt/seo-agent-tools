@@ -2479,8 +2479,17 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
   }
   // HTTP Link header can carry the same annotations.
   const linkHeader = page.headers.get("link") ?? "";
-  for (const m of linkHeader.matchAll(/<([^>]+)>\s*;\s*rel="alternate"\s*;\s*hreflang="([^"]+)"/gi)) {
-    entries.push({ lang: m[2].toLowerCase(), href: m[1] });
+  // Commas inside URI references or quoted parameter values are not separators.
+  for (const m of linkHeader.matchAll(/<([^>]+)>((?:[^",]|"(?:[^"\\]|\\.)*")*)/g)) {
+    const params = new Map<string, string>();
+    for (const p of m[2].matchAll(/;\s*([\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,]+))/g)) {
+      const name = p[1].toLowerCase();
+      if (!params.has(name)) params.set(name, (p[2] ?? p[3]).replace(/\\(.)/g, "$1"));
+    }
+    const lang = params.get("hreflang");
+    if (lang && params.get("rel")?.toLowerCase().split(/\s+/).includes("alternate")) {
+      entries.push({ lang: lang.toLowerCase(), href: m[1] });
+    }
   }
   checks.push(
     mk(
