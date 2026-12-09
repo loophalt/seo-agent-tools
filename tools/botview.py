@@ -100,6 +100,12 @@ class PageParser(HTMLParser):
             self._flush_h1()
             self._current_h1 = []
             self._in_h1 = True
+        elif tag == "br":
+            # A line break inside a heading is a word boundary, not a
+            # join: "<h1>Buy<br>shoes</h1>" reads "Buy shoes", not
+            # "Buyshoes". Outside a heading this is a no-op.
+            if self._current_h1 is not None:
+                self._current_h1.append(" ")
         elif tag in ("script", "style", "noscript"):
             self._skip += 1
             if a.get("type") == "application/ld+json":
@@ -403,6 +409,10 @@ def check_page(url):
                 "issues": [f"Unreachable ({detail})"]}
     p = PageParser()
     p.feed(html)
+    # Close the parser so an unclosed <h1> at end-of-file is flushed
+    # (PageParser.close does the flush); without this, overview mode
+    # scored such a page as "Missing or multiple H1".
+    p.close()
     score = 0
     if p.title:
         score += 25
