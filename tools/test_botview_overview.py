@@ -57,6 +57,25 @@ class OverviewTest(unittest.TestCase):
             "https://example.com/sitemap-posts.xml",
         ])
 
+    def test_parse_sitemap_cdata_loc(self):
+        urls, children = botview.parse_sitemap(
+            "<urlset><url><loc><![CDATA[https://example.com/a?x=1&y=2]]></loc></url></urlset>")
+        self.assertEqual(urls, ["https://example.com/a?x=1&y=2"])
+        self.assertEqual(children, [])
+
+    def test_parse_sitemap_namespace_prefixed(self):
+        urls, children = botview.parse_sitemap(
+            '<sm:sitemapindex xmlns:sm="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            "<sm:sitemap><sm:loc>https://example.com/s1.xml</sm:loc></sm:sitemap></sm:sitemapindex>")
+        self.assertEqual(urls, [])
+        self.assertEqual(children, ["https://example.com/s1.xml"])
+
+    def test_parse_sitemap_escaped_ampersand(self):
+        urls, children = botview.parse_sitemap(
+            "<urlset><url><loc>https://example.com/a?x=1&amp;y=2</loc></url></urlset>")
+        self.assertEqual(urls, ["https://example.com/a?x=1&y=2"])
+        self.assertEqual(children, [])
+
     def test_discover_sitemaps_from_robots(self):
         robots = ("User-agent: *\nDisallow: /admin/\n"
                   "Sitemap: https://example.com/custom-sitemap.xml\n")

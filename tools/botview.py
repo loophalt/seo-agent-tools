@@ -21,6 +21,7 @@ import sys
 import urllib.request
 import urllib.error
 from html.parser import HTMLParser
+from html import unescape
 from urllib.parse import urljoin, urlparse
 
 VERSION = "0.1.0"
@@ -355,13 +356,17 @@ def parse_sitemap(text):
     """Split sitemap XML into (page_urls, child_sitemaps).
 
     A <sitemapindex> lists child sitemaps; a <urlset> lists pages.
-    Anything else is treated as a page list."""
+    Anything else is treated as a page list. Generators vary: elements
+    may carry a namespace prefix (<sm:loc>), loc text may be CDATA-
+    wrapped, and URLs may use XML escapes (&amp;)."""
     if not text:
         return [], []
-    locs = re.findall(r"<loc>([^<]+)</loc>", text)
-    if "<sitemapindex" in text:
-        return [], [u.strip() for u in locs]
-    return [u.strip() for u in locs], []
+    normalized = re.sub(r"<(/?)(\w+):", r"<\1", text)
+    normalized = normalized.replace("<![CDATA[", "").replace("]]>", "")
+    locs = [unescape(u.strip()) for u in re.findall(r"<loc>([^<]+)</loc>", normalized)]
+    if "<sitemapindex" in normalized:
+        return [], locs
+    return locs, []
 
 
 def collect_sitemap_urls(base, max_sitemaps=MAX_SITEMAPS):
