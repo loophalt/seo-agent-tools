@@ -48,11 +48,12 @@ merges everything into one SEO Health Score — see
 | **Total** | | **100 / 100** |
 
 AI-crawler access was verified against `robots.txt` (HTTP 200), which
-explicitly welcomes GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot,
-Claude-Web, anthropic-ai and PerplexityBot, while keeping the same private
-paths (`/admin/`, `/api/`, …) off-limits for every bot. All 8 crawlers
-BotView checks — GPTBot, ChatGPT-User, ClaudeBot, Claude-Web,
-PerplexityBot, Google-Extended, CCBot, Bytespider — came back allowed.
+explicitly welcomes the AI crawlers — GPTBot, OAI-SearchBot, ChatGPT-User,
+ClaudeBot, PerplexityBot, Google-Extended, CCBot and Meta-ExternalAgent
+among them — while keeping the same private paths (`/admin/`, `/api/`, …)
+off-limits for every bot. All 10 crawlers BotView checks — OAI-SearchBot,
+ChatGPT-User, Claude-SearchBot, PerplexityBot, GPTBot, ClaudeBot,
+Google-Extended, CCBot, Bytespider, Meta-ExternalAgent — came back allowed.
 
 ## Findings by severity
 
@@ -88,16 +89,16 @@ Month 2 — a Medium finding never sits in the Weeks 2–3 high-impact phase.
 
 - **Week 1 — critical:** nothing to do. No critical findings in this run.
 - **Weeks 2–3 — high impact:** nothing to do. No high findings in this
-  run. While at it, run the full 13-tool suite once so the next report
+  run. While at it, run the full 18-tool suite once so the next report
   covers on-page, schema and images too, not just AI visibility.
 - **Month 2 — content & authority:** no content, authority or
   medium/low-severity findings came out of this BotView-only run; use the
   full-suite audit to fill this phase in (content clusters, backlinks,
   competitor gaps).
 - **Ongoing — monitoring:** re-run this audit monthly and record the date
-  each time — an audit without a date goes stale silently. (The previous
-  reference scores in `tools/PYTHON-TOOL-README.md` are dated 2026-10-24;
-  frinjo.me was 90/100 then, 94/100 in the first run of this sample, and
+  each time — an audit without a date goes stale silently. (The reference
+  scores in `tools/PYTHON-TOOL-README.md` were re-run 2026-12-06;
+  frinjo.me was 90/100 in the 2026-10-24 table, 94/100 in the first run of this sample, and
   100/100 now — the last jump is the BotView H1-counting fix, not a site
   change.)
 
