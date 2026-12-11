@@ -2561,6 +2561,42 @@ export function collectSecurityHeaders(headers: Headers): SecurityHeaderInfo[] {
   return SECURITY_HEADER_NAMES.map((name) => ({ name, value: headers.get(name) }));
 }
 
+export interface CspDirective {
+  name: string;
+  sources: string[];
+}
+
+/**
+ * Parse a Content-Security-Policy header value into its directives.
+ * Pure helper (no fetch), following collectSecurityHeaders: directive
+ * names are lowercased, sources are split on whitespace, empty segments
+ * are dropped, and a repeated directive keeps its first occurrence
+ * (per CSP, the first one wins and later duplicates are ignored).
+ */
+export function parseContentSecurityPolicy(csp: string): CspDirective[] {
+  const directives: CspDirective[] = [];
+  const seen = new Set<string>();
+  for (const part of csp.split(";")) {
+    const tokens = part.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) continue;
+    const name = tokens[0].toLowerCase();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    directives.push({ name, sources: tokens.slice(1) });
+  }
+  return directives;
+}
+
+/**
+ * Sources that actually govern scripts: script-src when the policy sets
+ * it, otherwise default-src (the fallback for every fetch directive).
+ * Empty when the policy restricts neither.
+ */
+export function cspScriptSources(directives: CspDirective[]): string[] {
+  const byName = new Map(directives.map((d) => [d.name, d.sources]));
+  return byName.get("script-src") ?? byName.get("default-src") ?? [];
+}
+
 async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<SeoToolResult> {
   const found = new Map(collectSecurityHeaders(page.headers).map((h) => [h.name, h.value]));
   const checks: WCheck[] = [];
@@ -2586,6 +2622,67 @@ async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<S
       2,
     ),
   );
+  // Grade the policy itself: a CSP of `default-src * unsafe-inline
+  // unsafe-eval` is barely better than none, so the checks below score
+  // the high-signal weaknesses instead of stopping at presence.
+  const cspChecks: WCheck[] = [];
+  if (csp) {
+    const directives = parseContentSecurityPolicy(csp);
+    const scriptSources = cspScriptSources(directives).map((s) => s.toLowerCase());
+    const unsafe = [...new Set(scriptSources.filter((s) => s === "'unsafe-inline'" || s === "'unsafe-eval'"))];
+    cspChecks.push(
+      mk(
+        "CSP: no unsafe-inline / unsafe-eval for scripts",
+        unsafe.length === 0 ? "pass" : "fail",
+        unsafe.length === 0
+          ? "script-src (or its default-src fallback) allows neither inline scripts nor eval()."
+          : `Script sources allow ${unsafe.join(" and ")} — inline scripts / eval() defeat most of the XSS protection a CSP buys.`,
+        2,
+      ),
+    );
+    const wildcardDirs = directives.filter((d) => d.sources.includes("*")).map((d) => d.name);
+    cspChecks.push(
+      mk(
+        "CSP: no wildcard (*) sources",
+        wildcardDirs.length === 0 ? "pass" : wildcardDirs.some((d) => d === "script-src" || d === "default-src") ? "fail" : "warn",
+        wildcardDirs.length === 0
+          ? "No directive allows * — the policy names its sources."
+          : `Wildcard * in: ${wildcardDirs.join(", ")} — any origin can supply that content.`,
+      ),
+    );
+    const directiveNames = new Set(directives.map((d) => d.name));
+    // object-src falls back to default-src when absent, so a policy with
+    // default-src already fences plugins off; base-uri has no fallback
+    // and must be set itself.
+    const missing = [
+      ...(directiveNames.has("object-src") || directiveNames.has("default-src") ? [] : ["object-src"]),
+      ...(directiveNames.has("base-uri") ? [] : ["base-uri"]),
+    ];
+    cspChecks.push(
+      mk(
+        "CSP: object-src and base-uri set",
+        missing.length === 0 ? "pass" : "warn",
+        missing.length === 0
+          ? "object-src (or its default-src fallback) and base-uri are both set — plugins and <base> injection are fenced off."
+          : `Missing: ${missing.join(", ")} — without object-src (and no default-src fallback), plugins/embeds are unrestricted; without base-uri, a <base> tag can redirect relative URLs.`,
+      ),
+    );
+    if (isHttps) {
+      const httpDirs = directives
+        .filter((d) => d.sources.some((s) => s.toLowerCase() === "http:" || s.toLowerCase().startsWith("http://")))
+        .map((d) => d.name);
+      cspChecks.push(
+        mk(
+          "CSP: no http: sources on an HTTPS page",
+          httpDirs.length === 0 ? "pass" : "fail",
+          httpDirs.length === 0
+            ? "No directive whitelists plain-http sources."
+            : `http: sources in: ${httpDirs.join(", ")} — an active network attacker can serve that content over plain HTTP.`,
+        ),
+      );
+    }
+  }
+  checks.push(...cspChecks);
   const xcto = (found.get("x-content-type-options") ?? "").toLowerCase();
   checks.push(
     mk(
@@ -2627,12 +2724,14 @@ async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<S
     status: found.get(name) ? "pass" : "warn",
   }));
   const present = SECURITY_HEADER_NAMES.filter((n) => found.get(n)).length;
+  const cspWeaknesses = cspChecks.filter((c) => c.status !== "pass").length;
   return finish(
     "security-headers",
     url,
     page,
     checks,
-    `${present} of ${SECURITY_HEADER_NAMES.length} security headers present on ${page.finalUrl}.`,
+    `${present} of ${SECURITY_HEADER_NAMES.length} security headers present on ${page.finalUrl}.` +
+      (csp ? (cspWeaknesses === 0 ? " CSP: strict." : ` CSP: ${cspWeaknesses} grading weakness(es).`) : ""),
     { items },
   );
 }

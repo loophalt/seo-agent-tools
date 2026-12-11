@@ -10,12 +10,14 @@ import {
   collectHeadings,
   collectSecurityHeaders,
   countSyllables,
+  cspScriptSources,
   detectNonEnglishText,
   estimatePixelWidth,
   extractMetaDescription,
   extractPageLanguage,
   extractTitle,
   extractVisibleText,
+  parseContentSecurityPolicy,
   readabilityStats,
   SECURITY_HEADER_NAMES,
 } from "./seo-tools";
@@ -248,5 +250,54 @@ describe("collectSecurityHeaders", () => {
     assert.equal(byName.get("strict-transport-security"), "max-age=63072000");
     assert.equal(byName.get("x-content-type-options"), "nosniff");
     assert.equal(byName.get("content-security-policy"), null);
+  });
+});
+
+describe("parseContentSecurityPolicy", () => {
+  it("splits directives and sources, lowercasing directive names", () => {
+    assert.deepEqual(
+      parseContentSecurityPolicy("default-src 'self'; Script-Src 'self' https://cdn.example.com; object-src 'none'"),
+      [
+        { name: "default-src", sources: ["'self'"] },
+        { name: "script-src", sources: ["'self'", "https://cdn.example.com"] },
+        { name: "object-src", sources: ["'none'"] },
+      ],
+    );
+  });
+
+  it("drops empty segments and keeps the first of a repeated directive", () => {
+    assert.deepEqual(parseContentSecurityPolicy("default-src *;; script-src 'self'; default-src 'none'"), [
+      { name: "default-src", sources: ["*"] },
+      { name: "script-src", sources: ["'self'"] },
+    ]);
+  });
+
+  it("handles a bare directive with no sources and an empty policy", () => {
+    assert.deepEqual(parseContentSecurityPolicy("upgrade-insecure-requests"), [
+      { name: "upgrade-insecure-requests", sources: [] },
+    ]);
+    assert.deepEqual(parseContentSecurityPolicy(""), []);
+    assert.deepEqual(parseContentSecurityPolicy("  ; ; "), []);
+  });
+
+  it("keeps the issue's weak policy intact for grading", () => {
+    const dirs = parseContentSecurityPolicy("default-src * 'unsafe-inline' 'unsafe-eval'");
+    assert.deepEqual(
+      dirs,
+      [{ name: "default-src", sources: ["*", "'unsafe-inline'", "'unsafe-eval'"] }],
+    );
+    assert.deepEqual(cspScriptSources(dirs), ["*", "'unsafe-inline'", "'unsafe-eval'"]);
+  });
+});
+
+describe("cspScriptSources", () => {
+  it("prefers script-src over default-src", () => {
+    const dirs = parseContentSecurityPolicy("default-src 'self'; script-src https://cdn.example.com");
+    assert.deepEqual(cspScriptSources(dirs), ["https://cdn.example.com"]);
+  });
+
+  it("falls back to default-src, then to empty", () => {
+    assert.deepEqual(cspScriptSources(parseContentSecurityPolicy("default-src 'self'")), ["'self'"]);
+    assert.deepEqual(cspScriptSources(parseContentSecurityPolicy("object-src 'none'")), []);
   });
 });
