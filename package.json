@@ -1,0 +1,1 @@
+{"description":"14 AI SEO agents + checker tools. Root entry point — scripts delegate into tools/, where package.json and tsconfig.json live.","name":"seo-agent-tools","private":true,"scripts":{"postinstall":"npm --prefix tools install","test":"npm --prefix tools test","typecheck":"npm --prefix tools run typecheck"},"version":"0.1.0"}
