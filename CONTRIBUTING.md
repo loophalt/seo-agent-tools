@@ -27,7 +27,7 @@ Thanks for helping make this kit better. The bar here is simple: **everything in
   python3 tools/botview.py audit https://example.com --json > botview-smoke.json
   python3 -m json.tool botview-smoke.json > /dev/null
   ```
-  CI (`.github/workflows/ci.yml`) runs the same checks on every pull request: the BotView smoke test, typecheck and the 146-test suite in `tools/`, and the SKILL.md structure check (see "Skill format" below).
+  CI (`.github/workflows/ci.yml`) runs the same checks on every pull request: the BotView smoke test, typecheck and the 156-test suite in `tools/`, and the SKILL.md structure check (see "Skill format" below).
 
 ## Skill format
 
