@@ -256,20 +256,29 @@ def audit(base):
         ("blocked: " + ", ".join(blocked)) if blocked
         else "GPTBot, ClaudeBot, PerplexityBot… all allowed", 12)
 
-    # sitemap
+    # sitemap — a <sitemapindex> lists child sitemaps, not pages, so
+    # count via parse_sitemap() instead of raw <loc> matches: an index
+    # with 2 children is not "2 URLs" (issue #69).
     s_sm, sm = fetch(base + "/sitemap.xml")
-    n_urls = len(re.findall(r"<loc>", sm)) if s_sm == 200 else 0
-    if n_urls:
-        sm_detail = f"{n_urls} URLs"
+    page_urls, child_sitemaps = parse_sitemap(sm) if s_sm == 200 else ([], [])
+    if page_urls:
+        sm_detail = f"{len(page_urls)} URLs"
+        sm_ok = True
+    elif child_sitemaps:
+        n = len(child_sitemaps)
+        sm_detail = f"sitemap index with {n} child sitemap" + ("s" if n != 1 else "")
+        sm_ok = True
     elif s_sm != 200:
         # A failed fetch is not the same as an empty sitemap: say so, so a
         # transient error is not misread as a missing sitemap (and --json
         # carries the HTTP status, as the sample report advises checking).
         sm_detail = (f"fetch failed (HTTP {s_sm})" if s_sm
                      else "fetch failed")
+        sm_ok = False
     else:
         sm_detail = "empty"
-    add("Sitemap present", s_sm == 200 and n_urls > 0, sm_detail, 8)
+        sm_ok = False
+    add("Sitemap present", sm_ok, sm_detail, 8)
 
     score = sum(c["points"] for c in checks)
     max_score = sum(c["max"] for c in checks)
@@ -314,8 +323,10 @@ def generate(base):
     if not base.startswith("http"):
         base = "https://" + base
     base = base.rstrip("/")
-    _, sm = fetch(base + "/sitemap.xml")
-    urls = re.findall(r"<loc>([^<]+)</loc>", sm)[:60]
+    # collect_sitemap_urls() follows sitemap indexes (breadth-first,
+    # deduplicated) instead of regexing <loc> out of /sitemap.xml — an
+    # index's <loc> entries are child sitemap files, not pages (#69).
+    urls = collect_sitemap_urls(base)[:60]
     if not urls:
         print("No sitemap found — cannot generate. Add a sitemap first.")
         return
