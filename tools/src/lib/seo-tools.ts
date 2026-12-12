@@ -422,11 +422,35 @@ function imageFormatOf(url: string): string {
     : "unknown";
 }
 
+/** Commas inside URL tokens are data (CDN transforms, data URIs). */
+function srcsetParts(srcset: string): string[] {
+  const parts: string[] = [];
+  let i = 0;
+  while (i < srcset.length) {
+    while (i < srcset.length && /[\s,]/.test(srcset[i])) i++;
+    const start = i;
+    while (i < srcset.length && !/\s/.test(srcset[i])) i++;
+    if (start === i) break;
+
+    // A trailing comma ends a descriptorless candidate. Otherwise
+    // include the descriptor up to the next comma.
+    if (srcset[i - 1] === ",") {
+      let end = i;
+      while (srcset[end - 1] === ",") end--;
+      parts.push(srcset.slice(start, end));
+    } else {
+      while (i < srcset.length && srcset[i] !== ",") i++;
+      parts.push(srcset.slice(start, i));
+    }
+  }
+  return parts;
+}
+
 /** Candidate URLs from a srcset attribute, in document order. */
 function srcsetCandidates(srcset: string | null): string[] {
   if (!srcset) return [];
   const out: string[] = [];
-  for (const part of srcset.split(",")) {
+  for (const part of srcsetParts(srcset)) {
     const url = part.trim().split(/\s+/)[0];
     if (url) out.push(url);
   }
@@ -442,7 +466,7 @@ function bestSrcsetCandidate(srcset: string | null): string | null {
   if (!srcset) return null;
   let best: string | null = null;
   let bestWeight = -1;
-  for (const part of srcset.split(",")) {
+  for (const part of srcsetParts(srcset)) {
     const tokens = part.trim().split(/\s+/).filter(Boolean);
     if (tokens.length === 0) continue;
     const descriptor = tokens[1] ? tokens[1].match(/^(\d+(?:\.\d+)?)(?:w|x)$/i) : null;

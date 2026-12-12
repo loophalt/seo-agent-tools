@@ -219,6 +219,26 @@ describe("collectImages — srcset and <picture>", () => {
     assert.equal(collectImages(html, `${ORIGIN}/`)[0].format, "avif");
   });
 
+  it("preserves CDN transforms when selecting the largest width", () => {
+    const large = "/w_1200,h_900,c_fill/hero.jpg";
+    const html = `<img srcset="/w_800,h_600,c_fill/hero.jpg 800w,${large} 1200w">`;
+    const [image] = collectImages(html, ORIGIN);
+    assert.equal(image.src, ORIGIN + large);
+    assert.equal(image.format, "jpg");
+  });
+
+  it("keeps the comma and payload of a data URI", () => {
+    const uri = "data:image/png;base64,AAAA";
+    assert.equal(collectImages(`<img srcset="${uri} 2x, /small.png 1x">`, ORIGIN)[0].src, uri);
+  });
+
+  it("keeps descriptorless picture candidates in order", () => {
+    const html = `<picture><source srcset="/w_400,h_300/a.jpg, /b.webp"><img></picture>`;
+    const [image] = collectImages(html, ORIGIN);
+    assert.equal(image.src, ORIGIN + "/w_400,h_300/a.jpg");
+    assert.equal(image.format, "webp");
+  });
+
   it("uses the largest srcset candidate when <img> has no src", () => {
     const html = `<img srcset="/hero-400.webp 400w, /hero-800.webp 800w" alt="Hero">`;
     const images = collectImages(html, `${ORIGIN}/page`);
