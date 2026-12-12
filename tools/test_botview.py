@@ -99,6 +99,19 @@ class PageParserTest(unittest.TestCase):
         p = self.parse("<html><body><h1>Hello <span>World</span></h1></body></html>")
         self.assertEqual(p.h1, ["Hello World"])
 
+    def test_h1_with_br_is_a_word_boundary(self):
+        # A <br> inside a heading separates words, it does not join
+        # them: "Buy<br>shoes" is "Buy shoes", not "Buyshoes".
+        p = self.parse("<html><body><h1>Buy<br>shoes</h1></body></html>")
+        self.assertEqual(p.h1, ["Buy shoes"])
+        p = self.parse("<html><body><h1>Buy<br/>shoes</h1></body></html>")
+        self.assertEqual(p.h1, ["Buy shoes"])
+
+    def test_br_outside_h1_is_ignored(self):
+        p = self.parse("<html><body><p>One<br>Two</p></body></html>")
+        self.assertEqual(p.h1, [])
+        self.assertEqual(p.text_parts, ["One", "Two"])
+
     def test_json_ld_types_extracted(self):
         p = self.parse(PERFECT_PAGE)
         self.assertEqual(p.schema_types, ["Article"])
@@ -226,6 +239,35 @@ class AuditTest(unittest.TestCase):
         self.assertFalse(by_name["Title tag"]["ok"])
         self.assertFalse(by_name["Exactly one H1"]["ok"])
         self.assertFalse(by_name["Structured data (JSON-LD)"]["ok"])
+
+
+class CheckPageTest(unittest.TestCase):
+    def setUp(self):
+        self._orig_fetch = botview.fetch
+
+    def tearDown(self):
+        botview.fetch = self._orig_fetch
+
+    def stub(self, mapping):
+        def fake_fetch(url, timeout=30):
+            return mapping.get(url, (404, ""))
+        botview.fetch = fake_fetch
+
+    def test_unclosed_h1_at_eof_counts(self):
+        # check_page() used to feed the HTML without closing the
+        # parser, so an <h1> left open at end-of-file was dropped and
+        # the page was scored "Missing or multiple H1". With the
+        # parser closed, the heading counts and the page scores 100.
+        page = ('<html><head><title>Unclosed H1</title>'
+                '<meta name="description" content="A page whose h1 '
+                'never closes.">'
+                '<script type="application/ld+json">'
+                '{"@type": "Article"}</script></head>'
+                '<body><h1>Unclosed Heading')
+        self.stub({"https://example.com/page": (200, page)})
+        r = botview.check_page("https://example.com/page")
+        self.assertEqual(r["score"], 100)
+        self.assertEqual(r["issues"], [])
 
 
 if __name__ == "__main__":

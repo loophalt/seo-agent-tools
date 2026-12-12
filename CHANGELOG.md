@@ -76,6 +76,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skills docs no longer claim 13 checker tools; the suite has 18 analyzers (#138, fixes #136) (2026-12-08).
 - ai-visibility skill now lists the 10 current AI crawlers; retired Claude-Web dropped (#137, fixes #135) (2026-12-08).
 - CONTRIBUTING.md test count corrected from 107 to 135 (#132) (2026-12-07).
+- BotView no longer joins words across a `<br>` inside an `<h1>`
+  ("Buy<br>shoes" was recorded as "Buyshoes"); `check_page()` now
+  closes the parser, so an unclosed `<h1>` at end-of-file counts in
+  site-overview mode instead of scoring "Missing or multiple H1"
+  (follow-up to #64) (2026-12-06).
 - README tests count corrected from 123 to 135 (#128, fixes #126) (2026-12-06).
 - CI runs the BotView unit tests once instead of twice (#122, fixes #117) (2026-12-05).
 - Readability scores calibrated for English are now flagged for non-English text (#85, fixes #75) (2026-12-05).
