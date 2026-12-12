@@ -186,9 +186,28 @@ export const COMPETITOR_HTML = `<!doctype html>
 <html><head><title>Competitor</title></head>
 <body><p>We sell things online and ship them fast to your door every day.</p></body></html>`;
 
+/**
+ * Full valid hreflang set: x-default + en (self-referencing, the page is
+ * served at https://example.com/) + fr, all absolute URLs (issue #90).
+ * Tests derive the failing variants by removing/rewriting one line.
+ */
+export const HREFLANG_GOOD_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title>
+<link rel="alternate" hreflang="x-default" href="https://example.com/">
+<link rel="alternate" hreflang="en" href="https://example.com/">
+<link rel="alternate" hreflang="fr" href="https://example.com/fr/">
+</head>
+<body><h1>Hreflang test page</h1></body></html>`;
+
+/** No hreflang annotations at all (single-language page). */
+export const HREFLANG_NONE_HTML = `<!doctype html>
+<html><head><title>Hreflang test page</title></head>
+<body><h1>Hreflang test page</h1><p>Plain page.</p></body></html>`;
+
 export interface StubRoute {
   status: number;
   body: string;
+  headers?: Record<string, string>;
 }
 
 /**
@@ -201,7 +220,7 @@ export function installFetchStub(routes: Record<string, StubRoute>): () => void 
     const url = String(input instanceof Request ? input.url : input);
     const route = routes[url];
     if (!route) return new Response("Not found", { status: 404 });
-    return new Response(route.body, { status: route.status });
+    return new Response(route.body, { status: route.status, headers: route.headers });
   }) as typeof fetch;
   return () => {
     globalThis.fetch = original;

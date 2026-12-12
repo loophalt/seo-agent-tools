@@ -19,6 +19,8 @@ import {
   COMPETITOR_HTML,
   goodPageRoutes,
   GOOD_HTML,
+  HREFLANG_GOOD_HTML,
+  HREFLANG_NONE_HTML,
   IMAGES_HTML,
   installFetchStub,
   LLMS_TXT,
@@ -515,5 +517,120 @@ describe("brief analyzer", () => {
     assert.equal(checkStatus(result, "Keyword density"), "pass");
     assert.equal(checkStatus(result, "Current word count"), "pass");
     assert.match(result.summary, /Target: [\d,]+\+ words/);
+  });
+});
+
+describe("hreflang analyzer", () => {
+  // Check weights: present 2, x-default 1, codes valid 2, duplicates 1,
+  // self-reference 2, absolute URLs 1 — total 9 when annotations exist.
+  async function hreflang(t: { after: (fn: () => void) => void }, route: StubRoute) {
+    const restore = installFetchStub({ [`${ORIGIN}/`]: route });
+    t.after(restore);
+    return runSeoCheck("hreflang", { url: `${ORIGIN}/` });
+  }
+
+  it("warns when the page has no annotations (score 50)", async (t) => {
+    const result = await hreflang(t, { status: 200, body: HREFLANG_NONE_HTML });
+    assert.equal(result.tool, "hreflang");
+    assert.equal(result.score, 50);
+    assert.equal(result.checks.length, 1);
+    assert.equal(checkStatus(result, "Hreflang annotations present"), "warn");
+    assert.match(result.summary, /No hreflang annotations/);
+  });
+
+  it("scores 100 for a full valid set (x-default, en self-reference, fr)", async (t) => {
+    const result = await hreflang(t, { status: 200, body: HREFLANG_GOOD_HTML });
+    assert.equal(result.score, 100);
+    assert.equal(result.checks.length, 6);
+    for (const check of result.checks) assert.equal(check.status, "pass");
+    assert.match(result.summary, /3 hreflang alternate\(s\) across 3 language value\(s\)/);
+    assert.deepEqual(result.items, [
+      { label: "x-default", value: "https://example.com/", status: "pass" },
+      { label: "en", value: "https://example.com/", status: "pass" },
+      { label: "fr", value: "https://example.com/fr/", status: "pass" },
+    ]);
+  });
+
+  it("warns when x-default is missing (score 94)", async (t) => {
+    const page = HREFLANG_GOOD_HTML.replace(
+      '<link rel="alternate" hreflang="x-default" href="https://example.com/">\n',
+      "",
+    );
+    const result = await hreflang(t, { status: 200, body: page });
+    assert.equal(result.score, 94);
+    assert.equal(checkStatus(result, "Hreflang annotations present"), "pass");
+    assert.equal(checkStatus(result, "x-default declared"), "warn");
+  });
+
+  it("fails on a duplicate language (score 89)", async (t) => {
+    const page = HREFLANG_GOOD_HTML.replace(
+      "</head>",
+      '<link rel="alternate" hreflang="fr" href="https://example.com/fr-alt/">\n</head>',
+    );
+    const result = await hreflang(t, { status: 200, body: page });
+    assert.equal(result.score, 89);
+    assert.equal(checkStatus(result, "No duplicate languages"), "fail");
+    assert.match(
+      result.checks.find((c) => c.label === "No duplicate languages")?.detail ?? "",
+      /Duplicate hreflang value\(s\): fr/,
+    );
+  });
+
+  it("fails when the page does not reference itself (score 78)", async (t) => {
+    const page = HREFLANG_GOOD_HTML.replace(
+      '<link rel="alternate" hreflang="en" href="https://example.com/">',
+      '<link rel="alternate" hreflang="en" href="https://example.com/en/">',
+    ).replace(
+      '<link rel="alternate" hreflang="x-default" href="https://example.com/">',
+      '<link rel="alternate" hreflang="x-default" href="https://example.com/en/">',
+    );
+    const result = await hreflang(t, { status: 200, body: page });
+    assert.equal(result.score, 78);
+    assert.equal(checkStatus(result, "Self-referencing alternate"), "fail");
+  });
+
+  it("fails on a relative href (score 89)", async (t) => {
+    const page = HREFLANG_GOOD_HTML.replace('href="https://example.com/fr/"', 'href="/fr/"');
+    const result = await hreflang(t, { status: 200, body: page });
+    assert.equal(result.score, 89);
+    assert.equal(checkStatus(result, "Absolute URLs"), "fail");
+    assert.equal(checkStatus(result, "Self-referencing alternate"), "pass");
+  });
+
+  it("fails on an invalid language code (score 78)", async (t) => {
+    const page = HREFLANG_GOOD_HTML.replace('hreflang="fr"', 'hreflang="french"');
+    const result = await hreflang(t, { status: 200, body: page });
+    assert.equal(result.score, 78);
+    assert.equal(checkStatus(result, "Language codes valid"), "fail");
+    assert.match(
+      result.checks.find((c) => c.label === "Language codes valid")?.detail ?? "",
+      /Invalid hreflang value\(s\): french/,
+    );
+  });
+
+  it("accepts a language-region code such as en-GB", async (t) => {
+    const page = HREFLANG_GOOD_HTML.replace('hreflang="fr"', 'hreflang="en-GB"');
+    const result = await hreflang(t, { status: 200, body: page });
+    assert.equal(result.score, 100);
+    assert.equal(checkStatus(result, "Language codes valid"), "pass");
+  });
+
+  it("picks up annotations carried by the HTTP Link header (score 100)", async (t) => {
+    const link =
+      '<https://example.com/>; rel="alternate"; hreflang="x-default", ' +
+      '<https://example.com/>; rel="alternate"; hreflang="en", ' +
+      '<https://example.com/fr/>; rel="alternate"; hreflang="fr"';
+    const result = await hreflang(t, {
+      status: 200,
+      body: HREFLANG_NONE_HTML,
+      headers: { link },
+    });
+    assert.equal(result.score, 100);
+    assert.equal(result.checks.length, 6);
+    for (const check of result.checks) assert.equal(check.status, "pass");
+    assert.match(
+      result.checks.find((c) => c.label === "Hreflang annotations present")?.detail ?? "",
+      /Link header/,
+    );
   });
 });
