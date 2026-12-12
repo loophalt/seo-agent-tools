@@ -162,7 +162,16 @@ class PageParser(HTMLParser):
         # None means no heading is open; an empty list means an (unclosed)
         # heading with no text yet, which still counts as one <h1>.
         if self._current_h1 is not None:
-            self.h1.append("".join(self._current_h1).strip())
+            heading = "".join(self._current_h1).strip()
+            self.h1.append(heading)
+            # The heading is readable text too: view() prints text_parts as
+            # "the page as plain text", and audit() measures readable text
+            # from it — so the heading belongs there as well. Appending here
+            # (once per <h1> element, at its close) keeps document order and
+            # cannot double-count: an unclosed heading is flushed exactly
+            # once, by close(). Empty headings add nothing.
+            if heading:
+                self.text_parts.append(heading)
             self._current_h1 = None
 
     def close(self):

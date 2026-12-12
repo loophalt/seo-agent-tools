@@ -99,6 +99,53 @@ class PageParserTest(unittest.TestCase):
         p = self.parse("<html><body><h1>Hello <span>World</span></h1></body></html>")
         self.assertEqual(p.h1, ["Hello World"])
 
+    def test_h1_text_in_text_parts(self):
+        # Issue #70: the heading is readable text too — it must also
+        # appear in text_parts (what view() prints and audit() measures),
+        # once, in document order, without changing the h1 list.
+        p = self.parse("<html><head><title>T</title></head><body>"
+                       "<h1>Main Heading Text</h1><p>Body copy here.</p>"
+                       "</body></html>")
+        self.assertEqual(p.h1, ["Main Heading Text"])
+        self.assertEqual(p.text_parts, ["Main Heading Text", "Body copy here."])
+
+    def test_multiple_h1_in_text_parts_in_order(self):
+        p = self.parse("<html><body><h1>One</h1><p>Middle.</p>"
+                       "<h1>Two</h1></body></html>")
+        self.assertEqual(p.h1, ["One", "Two"])
+        self.assertEqual(p.text_parts, ["One", "Middle.", "Two"])
+
+    def test_h1_with_nested_markup_in_text_parts_once(self):
+        # Chunks split by inline markup join into one text_parts entry,
+        # not one per chunk.
+        p = self.parse("<html><body><h1>Hello <span>World</span></h1></body></html>")
+        self.assertEqual(p.text_parts, ["Hello World"])
+
+    def test_unclosed_h1_in_text_parts_once(self):
+        # close() flushes an unclosed <h1> exactly once — no double-count.
+        p = self.parse("<html><body><h1>Unclosed Heading</body></html>")
+        self.assertEqual(p.h1, ["Unclosed Heading"])
+        self.assertEqual(p.text_parts, ["Unclosed Heading"])
+
+    def test_empty_h1_adds_no_text_part(self):
+        p = self.parse("<html><body><h1>   </h1><p>Body copy.</p></body></html>")
+        self.assertEqual(p.h1, [""])
+        self.assertEqual(p.text_parts, ["Body copy."])
+
+    def test_view_prints_h1(self):
+        # view() prints text_parts as "the page as plain text" — the
+        # heading must show up there, not just in p.h1.
+        import io
+        from unittest.mock import patch
+        html = ("<html><head><title>T</title></head><body>"
+                "<h1>Main Heading Text</h1><p>Body copy here.</p>"
+                "</body></html>")
+        with patch.object(botview, "fetch", return_value=(200, html)):
+            with patch("sys.stdout", new=io.StringIO()) as out:
+                botview.view("https://example.com/")
+        self.assertIn("Main Heading Text", out.getvalue())
+        self.assertIn("Body copy here.", out.getvalue())
+
     def test_json_ld_types_extracted(self):
         p = self.parse(PERFECT_PAGE)
         self.assertEqual(p.schema_types, ["Article"])
