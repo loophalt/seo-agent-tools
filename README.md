@@ -43,7 +43,7 @@ See [CHANGELOG.md](./CHANGELOG.md) for the release history.
 | 16 | Readability Checker | Flesch reading ease, grade level and sentence length over the page's visible text | [Open](https://frinjo.me/readability-checker) |
 | 17 | SERP Preview Checker | Title/description pixel width and truncation risk, with the snippet as Google shows it | [Open](https://frinjo.me/serp-preview-checker) |
 | 18 | Security Headers Checker | HSTS, CSP, clickjacking, MIME-sniffing, referrer and permissions headers, scored | [Open](https://frinjo.me/security-headers-checker) |
-| 19 | Hreflang Checker | Hreflang alternates, x-default, language-code validity, duplicates and self-reference for multilingual sites | In this repo — live page pending |
+| 19 | Hreflang Checker | Hreflang alternates, x-default, language-code validity, duplicates and self-reference for multilingual sites | [Open](https://frinjo.me/hreflang-checker) |
 
 ## How the agent suite works
 
@@ -201,7 +201,7 @@ tools/
     │   ├── api/
     │   │   └── seo-check/route.ts  — the single API route every tool page
     │   │                             calls (GET ?url=<target>&tool=<id>)
-    │   └── <tool-slug>/page.tsx    — one page per tool, 17 in total:
+    │   └── <tool-slug>/page.tsx    — one page per tool, 18 in total:
     │       technical-seo-checker/      schema-checker/
     │       sitemap-checker/            on-page-seo-checker/
     │       meta-tag-checker/           robots-txt-checker/
@@ -210,7 +210,7 @@ tools/
     │       competitor-checker/         internal-link-checker/
     │       content-brief-generator/    heading-structure-checker/
     │       readability-checker/        serp-preview-checker/
-    │       security-headers-checker/
+    │       security-headers-checker/   hreflang-checker/
     └── components/
         └── SeoToolRunner.tsx       — the shared client component: URL form,
                                       run state, and the scored results list
