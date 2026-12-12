@@ -38,10 +38,15 @@ describe("collectHeadings", () => {
     ]);
   });
 
-  it("still finds the real heading when scripts contain heading-like strings", () => {
-    const html = `<script>var s = "<h1>fake</h1>";</script><h1>Real</h1>`;
-    const found = collectHeadings(html).filter((h) => h.text === "Real");
-    assert.equal(found.length, 1);
+  it("ignores headings in comments and non-rendered blocks", () => {
+    const html = `<script>var s = "<h1>fake</h1>";</script>
+      <!-- <h1>commented out</h1> -->
+      <template><h1>tpl</h1></template>
+      <style>h1::before { content: "<h2>css</h2>"; }</style>
+      <noscript><h3>fallback</h3></noscript>
+      <svg><h4>graphic</h4></svg>
+      <h1>Real</h1>`;
+    assert.deepEqual(collectHeadings(html), [{ level: 1, text: "Real" }]);
   });
 });
 
