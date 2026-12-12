@@ -307,6 +307,28 @@ describe("meta-tags analyzer", () => {
 });
 
 describe("images analyzer", () => {
+  it("does not let data attributes shadow src or alt and keeps the data-src fallback", async (t) => {
+    const html = `<!doctype html><html><head><title>Images</title></head><body>
+      <img data-src="/lazy.jpg" src="/real.webp" data-alt="tracking" width="10" height="10">
+      <img data-src="/fallback.avif" alt="Fallback" width="10" height="10">
+    </body></html>`;
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: { status: 200, body: html },
+        [`${ORIGIN}/real.webp`]: { status: 200, body: "x" },
+        [`${ORIGIN}/fallback.avif`]: { status: 200, body: "x" },
+      }),
+    );
+    t.after(restore);
+    const result = await runSeoCheck("images", { url: `${ORIGIN}/` });
+    assert.deepEqual(
+      result.items?.map((item) => item.label),
+      [`${ORIGIN}/real.webp`, `${ORIGIN}/fallback.avif`],
+    );
+    assert.match(result.items?.[0].value ?? "", /alt: MISSING/);
+    assert.match(result.items?.[1].value ?? "", /alt: “Fallback”/);
+  });
+
   it("scores 79: one missing alt, one without dimensions, half modern, files healthy", async (t) => {
     const restore = installFetchStub(
       goodPageRoutes({

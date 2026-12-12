@@ -197,6 +197,15 @@ describe("collectLinks", () => {
       [`${ORIGIN}/dir/sibling`, `${ORIGIN}/up`],
     );
   });
+
+  it("does not let data attributes shadow href or rel", () => {
+    const html = `<a data-href="https://example.org/wrong" href="/real" data-rel="nofollow">Real</a>`;
+    const links = collectLinks(html, `${ORIGIN}/`);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].href, `${ORIGIN}/real`);
+    assert.equal(links[0].rel, "");
+    assert.equal(links[0].internal, true);
+  });
 });
 
 describe("collectImages — srcset and <picture>", () => {
