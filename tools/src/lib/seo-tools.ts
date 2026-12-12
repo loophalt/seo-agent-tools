@@ -1251,9 +1251,10 @@ async function analyzeOnPage(url: string, page: FetchResult): Promise<SeoToolRes
       2,
     ),
   );
-  const h1s = tagContents(html, "h1");
-  const h2s = tagContents(html, "h2");
-  const h3s = tagContents(html, "h3");
+  const headingHtml = stripNonRenderedBlocks(html);
+  const h1s = tagContents(headingHtml, "h1");
+  const h2s = tagContents(headingHtml, "h2");
+  const h3s = tagContents(headingHtml, "h3");
   checks.push(
     mk("H1 count", h1s.length === 1 ? "pass" : h1s.length === 0 ? "fail" : "warn", `${h1s.length} H1 heading(s)${h1s[0] ? `: “${h1s[0]}”` : ""}.`, 2),
   );
@@ -1261,7 +1262,7 @@ async function analyzeOnPage(url: string, page: FetchResult): Promise<SeoToolRes
     mk("H2 / H3 structure", h2s.length >= 2 ? "pass" : h2s.length === 1 ? "warn" : "fail", `${h2s.length} H2 and ${h3s.length} H3 headings structure the page.`),
   );
   // Heading order: first heading on the page should be the H1.
-  const firstHeading = html.match(/<h([1-6])\b/i);
+  const firstHeading = headingHtml.match(/<h([1-6])\b/i);
   checks.push(
     mk(
       "Heading order",
@@ -2116,11 +2117,16 @@ export interface HeadingInfo {
   text: string;
 }
 
+function stripNonRenderedBlocks(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+}
+
 export function collectHeadings(html: string): HeadingInfo[] {
+  const headingHtml = stripNonRenderedBlocks(html);
   const out: HeadingInfo[] = [];
   const re = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) {
+  while ((m = re.exec(headingHtml))) {
     out.push({ level: Number(m[1]), text: stripTags(m[2]).replace(/\s+/g, " ").trim() });
   }
   return out;

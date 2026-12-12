@@ -260,6 +260,16 @@ describe("sitemap analyzer", () => {
 });
 
 describe("on-page analyzer", () => {
+  it("checks counts and order using only rendered headings", async (t) => {
+    const body = `<!-- <h2>Old</h2> --><script>const s = "<h1>Fake</h1>";</script>
+      <template><h2>Hidden</h2></template><h1>Real</h1>`;
+    t.after(installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body } })));
+    const result = await runSeoCheck("onpage", { url: `${ORIGIN}/` });
+    assert.equal(checkStatus(result, "H1 count"), "pass");
+    assert.equal(checkStatus(result, "Heading order"), "pass");
+    assert.equal(checkStatus(result, "H2 / H3 structure"), "fail");
+  });
+
   it("scores 100 for the well-formed page", async (t) => {
     const restore = installFetchStub(goodPageRoutes());
     t.after(restore);
