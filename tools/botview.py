@@ -177,6 +177,8 @@ def parse_robots(text):
     """Return {bot: 'allowed'|'blocked'|'not mentioned'} for AI bots."""
     rules = {}
     current = []
+    grouped = set()
+    seen_rule = False
     if not text:
         return {b: "unknown (no robots.txt)" for b in AI_BOTS}
     for line in text.splitlines():
@@ -185,16 +187,34 @@ def parse_robots(text):
             continue
         k, v = [x.strip() for x in line.split(":", 1)]
         if k.lower() == "user-agent":
+            # A User-agent line after a rule line starts a new group
+            # (RFC 9309): each rule belongs to the group it appears in,
+            # so reset the agent list instead of accumulating across
+            # groups. Consecutive User-agent lines before any rule share
+            # one group and are kept together.
+            if seen_rule:
+                current = []
+                seen_rule = False
             current.append(v)
+            grouped.add(v.lower())
         elif k.lower() == "disallow":
+            seen_rule = True
             for agent in current:
                 if v == "/":
                     rules[agent.lower()] = "blocked"
+        elif k.lower() == "allow":
+            seen_rule = True
     out = {}
     for bot in AI_BOTS:
-        # A wildcard "User-agent: *" rule applies to every bot.
-        out[bot] = rules.get(bot.lower(),
-                             rules.get("*", "allowed (not blocked)"))
+        if bot.lower() in rules:
+            out[bot] = rules[bot.lower()]
+        elif bot.lower() in grouped:
+            # A bot with its own group uses that group only (RFC 9309):
+            # the wildcard group's rules do not apply to it.
+            out[bot] = "allowed (not blocked)"
+        else:
+            # No group of its own: the wildcard group applies.
+            out[bot] = rules.get("*", "allowed (not blocked)")
     return out
 
 
