@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- Attribute reader now matches exact attribute names only: `data-src`/`data-alt`/`data-href`/`data-name`/`data-content`/`data-rel` are no longer read as `src`/`alt`/`href`/`name`/`content`/`rel`, so lazy-load placeholders and analytics `data-*` attributes stop shadowing the real attributes; the `data-src` fallback for images without `src` still works (fixes #157) (2026-12-12).
 - Skill-format validator no longer counts `##` headings inside fenced code blocks as document structure, so required sections that only appear in an embedded example template no longer pass validation (2026-12-12).
 - Image checker now reads `srcset` and `<picture>`/`<source>`: a WebP/AVIF source counts as modern format, a srcset-only `<img>` is sampled by its largest candidate instead of the page URL, and an empty `src` no longer resolves to the page itself (2026-12-11).
 - BotView now recognises canonical links whose `rel` is a multi-value token list (`rel="alternate canonical"`) or capitalised (`rel="Canonical"`); previously only an exact `rel="canonical"` was detected and such pages wrongly lost the 6-point Canonical URL check (2026-12-09).
