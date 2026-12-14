@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- Attribute reader now matches exact attribute names only: `data-src`/`data-alt`/`data-href`/`data-name`/`data-content`/`data-rel` are no longer read as `src`/`alt`/`href`/`name`/`content`/`rel`, so lazy-load placeholders and analytics `data-*` attributes stop shadowing the real attributes; the `data-src` fallback for images without `src` still works (fixes #157) (2026-12-12).
 - BotView now parses robots.txt into user-agent groups (RFC 9309): a later group's `Disallow: /` no longer blocks agents from earlier groups, and a bot with its own group (e.g. `Allow: /`) is no longer overridden by a wildcard `Disallow: /` (2026-12-13).
 - BotView now recognises JSON-LD script blocks whose `type` differs only in case, surrounding whitespace, or MIME parameters (`Application/LD+JSON`, `application/ld+json; charset=utf-8`); previously only an exact `application/ld+json` was detected and such pages wrongly lost the 10-point Structured data check (2026-12-13).
 - Headings inside comments and non-rendered HTML blocks are now ignored by the structure and on-page checks (#169) (2026-12-12).
