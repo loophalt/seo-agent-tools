@@ -11,8 +11,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   assertSafeUrl,
+  collectHeadings,
   collectImages,
   collectLinks,
+  extractMetaDescription,
+  extractPageLanguage,
+  extractTitle,
   isPrivateIp,
   normalizeUrl,
   runSeoCheck,
@@ -197,6 +201,18 @@ describe("collectLinks", () => {
       [`${ORIGIN}/dir/sibling`, `${ORIGIN}/up`],
     );
   });
+
+  it("handles '>' inside single- and double-quoted attributes", () => {
+    const html = `<a title="a > b" href="/inside">Double</a><a title='c > d' href='/single'>Single</a>`;
+    const links = collectLinks(html, `${ORIGIN}/`);
+    assert.deepEqual(
+      links.map((l) => ({ href: l.href, anchor: l.anchor })),
+      [
+        { href: `${ORIGIN}/inside`, anchor: "Double" },
+        { href: `${ORIGIN}/single`, anchor: "Single" },
+      ],
+    );
+  });
 });
 
 describe("collectImages — srcset and <picture>", () => {
@@ -263,6 +279,44 @@ describe("collectImages — srcset and <picture>", () => {
     assert.deepEqual(images.map((i) => i.src), [`${ORIGIN}/a.jpg`, `${ORIGIN}/b.jpg`, `${ORIGIN}/c.png`]);
     assert.deepEqual(images.map((i) => i.format), ["jpg", "avif", "png"]);
     assert.equal(images[2].lazy, true);
+  });
+
+  it("handles '>' inside single- and double-quoted attributes", () => {
+    const html = `<img alt="2 > 1" src="/a.webp" width="10" height="10"><img alt='3 > 2' src='/b.avif' width='20' height='20'>`;
+    const images = collectImages(html, `${ORIGIN}/`);
+    assert.equal(images.length, 2);
+    assert.deepEqual(images[0], {
+      src: `${ORIGIN}/a.webp`,
+      alt: "2 > 1",
+      format: "webp",
+      lazy: false,
+      hasDims: true,
+    });
+    assert.deepEqual(images[1], {
+      src: `${ORIGIN}/b.avif`,
+      alt: "3 > 2",
+      format: "avif",
+      lazy: false,
+      hasDims: true,
+    });
+  });
+});
+
+describe("tag scans with quoted '>' in attributes", () => {
+  it("extracts title, meta description, html lang, and headings cleanly", () => {
+    const html = `<html data-expr="1 > 0" lang="en">
+      <head>
+        <title data-hint="a > b">My Page</title>
+        <meta data-note="x > y" name="description" content="A > B summary">
+      </head>
+      <body>
+        <h1 data-label="next > prev">Heading <span title="1 > 0">One</span></h1>
+      </body>
+    </html>`;
+    assert.equal(extractPageLanguage(html), "en");
+    assert.equal(extractTitle(html), "My Page");
+    assert.equal(extractMetaDescription(html), "A > B summary");
+    assert.deepEqual(collectHeadings(html), [{ level: 1, text: "Heading One" }]);
   });
 });
 
