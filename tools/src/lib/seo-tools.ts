@@ -386,9 +386,13 @@ export function normalizeUrl(input: string): string | null {
 
 /* ---------------- tiny HTML helpers (no dependencies) ---------------- */
 
+// Matches tag attributes without stopping at `>` inside single- or double-quoted values.
+const TAG_ATTRS = `(?:[^>"']|"[^"]*"|'[^']*')*`;
+const TAG_RE = new RegExp(`<${TAG_ATTRS}>`, "g");
+
 function stripTags(s: string): string {
   return s
-    .replace(/<[^>]*>/g, " ")
+    .replace(TAG_RE, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
@@ -411,12 +415,12 @@ function attr(tag: string, name: string): string | null {
 }
 
 function allTags(html: string, name: string): string[] {
-  return html.match(new RegExp(`<${name}\\b[^>]*>`, "gi")) ?? [];
+  return html.match(new RegExp(`<${name}\\b${TAG_ATTRS}>`, "gi")) ?? [];
 }
 
 function tagContents(html: string, name: string): string[] {
   const out: string[] = [];
-  const re = new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, "gi");
+  const re = new RegExp(`<${name}\\b${TAG_ATTRS}>([\\s\\S]*?)</${name}>`, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) out.push(stripTags(m[1]));
   return out;
@@ -529,7 +533,7 @@ export function collectImages(html: string, base: string): ImgInfo[] {
   // Walk <picture> blocks and standalone <img> tags in document order so a
   // picture's <source> candidates are credited to the <img> inside it,
   // while alt/dimensions/lazy keep reading from that <img> as before.
-  const re = /<picture\b[^>]*>[\s\S]*?<\/picture>|<img\b[^>]*>/gi;
+  const re = new RegExp(`<picture\\b${TAG_ATTRS}>[\\s\\S]*?</picture>|<img\\b${TAG_ATTRS}>`, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
     const block = m[0];
@@ -883,9 +887,9 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
   // cheapest performance proxy available without a browser — count
   // the script / stylesheet / image requests the HTML declares.
   const resourceCount =
-    (html.match(/<script\b[^>]*\bsrc\s*=/gi) ?? []).length +
-    (html.match(/<link\b[^>]*\brel\s*=\s*["'][^"']*stylesheet/gi) ?? []).length +
-    (html.match(/<img\b[^>]*\bsrc\s*=/gi) ?? []).length;
+    (html.match(new RegExp(`<script\\b${TAG_ATTRS}\\bsrc\\s*=`, "gi")) ?? []).length +
+    (html.match(new RegExp(`<link\\b${TAG_ATTRS}\\brel\\s*=\\s*["'][^"']*stylesheet`, "gi")) ?? []).length +
+    (html.match(new RegExp(`<img\\b${TAG_ATTRS}\\bsrc\\s*=`, "gi")) ?? []).length;
   checks.push(
     mk(
       "Resource requests (HTML-declared)",
@@ -1012,7 +1016,7 @@ function readJsonLd(html: string) {
   const parsed: unknown[] = [];
   let blockCount = 0;
   let invalid = 0;
-  for (const [, attrs, inner] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const [, attrs, inner] of html.matchAll(new RegExp(`<script\\b(${TAG_ATTRS})>([\\s\\S]*?)</script\\s*>`, "gi"))) {
     if (!isJsonLdScript(attrs)) continue;
     blockCount++;
     try {
@@ -1424,7 +1428,7 @@ async function analyzeMetaTags(url: string, page: FetchResult): Promise<SeoToolR
   const charset = charsetTag ? attr(charsetTag, "charset") : getMeta(html, "content-type");
   add("Charset", charset);
   add("Favicon", getFavicon(html), 1, "warn");
-  const langTag = html.match(/<html\b[^>]*>/i)?.[0];
+  const langTag = allTags(html, "html")[0];
   const lang = langTag ? attr(langTag, "lang") : null;
   add("Language (html lang)", lang, 1, "warn");
   const fails = failCount(checks);
@@ -1732,7 +1736,7 @@ export interface LinkInfo {
 export function collectLinks(html: string, finalUrl: string): LinkInfo[] {
   const out: LinkInfo[] = [];
   const origin = new URL(finalUrl).origin;
-  const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  const re = new RegExp(`<a\\b(${TAG_ATTRS})>([\\s\\S]*?)</a>`, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
     const tag = `<a${m[1]}>`;
@@ -1801,7 +1805,7 @@ async function analyzeLocal(url: string, page: FetchResult): Promise<SeoToolResu
   if (street) items.push({ label: "Address", value: street + (zip ? `, ${zip}` : ""), status: "pass" });
   const mapsLink =
     /href\s*=\s*["'][^"']*(google\.com\/maps|maps\.google|goo\.gl\/maps|maps\.app\.goo\.gl)/i.test(html) ||
-    /<iframe[^>]*src\s*=\s*["'][^"']*google\.com\/maps\/embed/i.test(html);
+    new RegExp(`<iframe${TAG_ATTRS}src\\s*=\\s*["'][^"']*google\\.com/maps/embed`, "i").test(html);
   checks.push(
     mk("Google Maps link or embed", mapsLink ? "pass" : "warn", mapsLink ? "The page links to or embeds Google Maps — visitors can get directions in one tap." : "No Google Maps link or embedded map found. A directions link is one of the highest-converting elements on a local page."),
   );
@@ -2198,13 +2202,16 @@ export interface HeadingInfo {
 }
 
 function stripNonRenderedBlocks(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+  return html.replace(
+    new RegExp(`<!--[\\s\\S]*?-->|<(script|style|noscript|template|svg)\\b${TAG_ATTRS}>[\\s\\S]*?</\\1\\s*>`, "gi"),
+    " ",
+  );
 }
 
 export function collectHeadings(html: string): HeadingInfo[] {
   const headingHtml = stripNonRenderedBlocks(html);
   const out: HeadingInfo[] = [];
-  const re = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+  const re = new RegExp(`<h([1-6])\\b${TAG_ATTRS}>([\\s\\S]*?)</h\\1>`, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(headingHtml))) {
     out.push({ level: Number(m[1]), text: stripTags(m[2]).replace(/\s+/g, " ").trim() });
@@ -2280,7 +2287,10 @@ async function analyzeHeadings(url: string, page: FetchResult): Promise<SeoToolR
 /* ---------------- 15. Readability ---------------- */
 
 export function extractVisibleText(html: string): string {
-  const noBlocks = html.replace(/<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const noBlocks = html.replace(
+    new RegExp(`<(script|style|noscript|template|svg)\\b${TAG_ATTRS}>[\\s\\S]*?</\\1>`, "gi"),
+    " ",
+  );
   return stripTags(noBlocks)
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
@@ -2384,21 +2394,19 @@ export function detectNonEnglishText(text: string, lang?: string | null): boolea
 }
 
 export function extractPageLanguage(html: string): string | null {
-  const htmlTag = html.match(/<html\b[^>]*>/i)?.[0];
+  const htmlTag = allTags(html, "html")[0];
   const exactAttr = (tag: string, name: string): string | null => {
     const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
     return m ? m[1] ?? m[2] ?? m[3] ?? null : null;
   };
   const lang = htmlTag ? exactAttr(htmlTag, "lang") ?? exactAttr(htmlTag, "xml:lang") : null;
   if (lang) return lang;
-  const metaRe = /<meta\b[^>]*>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = metaRe.exec(html))) {
+  for (const tag of allTags(html, "meta")) {
     // Exact attribute names only: attr()'s word-boundary match would read
     // data-content as content (and data-name as name).
-    const name = (exactAttr(m[0], "name") ?? exactAttr(m[0], "http-equiv") ?? "").toLowerCase();
+    const name = (exactAttr(tag, "name") ?? exactAttr(tag, "http-equiv") ?? "").toLowerCase();
     if (name === "language" || name === "content-language") {
-      return exactAttr(m[0], "content");
+      return exactAttr(tag, "content");
     }
   }
   return null;
@@ -2511,16 +2519,14 @@ async function analyzeReadability(url: string, page: FetchResult): Promise<SeoTo
 /* ---------------- 16. SERP preview ---------------- */
 
 export function extractTitle(html: string): string | null {
-  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const m = html.match(new RegExp(`<title${TAG_ATTRS}>([\\s\\S]*?)</title>`, "i"));
   return m ? stripTags(m[1]).replace(/\s+/g, " ").trim() || null : null;
 }
 
 export function extractMetaDescription(html: string): string | null {
-  const re = /<meta\b[^>]*>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) {
-    if ((attr(m[0], "name") ?? "").toLowerCase() === "description") {
-      const content = attr(m[0], "content");
+  for (const tag of allTags(html, "meta")) {
+    if ((attr(tag, "name") ?? "").toLowerCase() === "description") {
+      const content = attr(tag, "content");
       return content ? content.trim() || null : null;
     }
   }
@@ -2744,8 +2750,7 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
   const html = page.body;
   const checks: WCheck[] = [];
   const entries: { lang: string; href: string }[] = [];
-  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
-    const tag = m[0];
+  for (const tag of allTags(html, "link")) {
     if (!/rel\s*=\s*["'][^"']*alternate/i.test(tag)) continue;
     const lang = tag.match(/hreflang\s*=\s*["']([^"']+)["']/i)?.[1];
     const href = tag.match(/href\s*=\s*["']([^"']+)["']/i)?.[1];
