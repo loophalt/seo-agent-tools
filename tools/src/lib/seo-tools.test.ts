@@ -334,3 +334,51 @@ describe("non-rendered markup in images and links", () => {
     );
   });
 });
+
+describe("quoted '>' inside attribute values", () => {
+  const base = "https://example.com/";
+
+  it("collectImages keeps src, format and dimensions after alt=\"2 > 1\"", () => {
+    const [image] = collectImages(
+      `<img alt="2 > 1" src="/a.webp" width="10" height="10">`,
+      base,
+    );
+    assert.equal(image.src, "https://example.com/a.webp");
+    assert.equal(image.alt, "2 > 1");
+    assert.equal(image.format, "webp");
+    assert.equal(image.hasDims, true);
+  });
+
+  it("collectImages handles a single-quoted '>' before src", () => {
+    const [image] = collectImages(
+      `<img alt='10 > 5 reasons' src="/b.avif" width="20" height="20">`,
+      base,
+    );
+    assert.equal(image.src, "https://example.com/b.avif");
+    assert.equal(image.alt, "10 > 5 reasons");
+    assert.equal(image.format, "avif");
+    assert.equal(image.hasDims, true);
+  });
+
+  it("collectLinks collects a link whose title contains '>'", () => {
+    const links = collectLinks(`<a title="a > b" href="/inside">x</a>`, base);
+    assert.deepEqual(
+      links.map((l) => l.href),
+      ["https://example.com/inside"],
+    );
+    assert.equal(links[0].anchor, "x");
+    assert.equal(links[0].internal, true);
+  });
+
+  it("collectLinks handles a single-quoted '>' before href", () => {
+    const links = collectLinks(
+      `<a title='a -> b' href="/inside" rel="nofollow">x</a>`,
+      base,
+    );
+    assert.deepEqual(
+      links.map((l) => l.href),
+      ["https://example.com/inside"],
+    );
+    assert.equal(links[0].rel, "nofollow");
+  });
+});

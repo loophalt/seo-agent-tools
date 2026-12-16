@@ -386,9 +386,14 @@ export function normalizeUrl(input: string): string | null {
 
 /* ---------------- tiny HTML helpers (no dependencies) ---------------- */
 
+// Attribute run inside a tag, respecting single- and double-quoted values:
+// a ">" inside quotes (alt="2 > 1", title="a -> b") is legal HTML and must
+// not end the tag, which a plain [^>]* scan gets wrong.
+const TAG_ATTRS = String.raw`(?:[^>"']|"[^"]*"|'[^']*')*`;
+
 function stripTags(s: string): string {
   return s
-    .replace(/<[^>]*>/g, " ")
+    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
@@ -411,12 +416,12 @@ function attr(tag: string, name: string): string | null {
 }
 
 function allTags(html: string, name: string): string[] {
-  return html.match(new RegExp(`<${name}\\b[^>]*>`, "gi")) ?? [];
+  return html.match(new RegExp(`<${name}\\b${TAG_ATTRS}>`, "gi")) ?? [];
 }
 
 function tagContents(html: string, name: string): string[] {
   const out: string[] = [];
-  const re = new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, "gi");
+  const re = new RegExp(`<${name}\\b${TAG_ATTRS}>([\\s\\S]*?)</${name}>`, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) out.push(stripTags(m[1]));
   return out;
@@ -529,7 +534,7 @@ export function collectImages(html: string, base: string): ImgInfo[] {
   // Walk <picture> blocks and standalone <img> tags in document order so a
   // picture's <source> candidates are credited to the <img> inside it,
   // while alt/dimensions/lazy keep reading from that <img> as before.
-  const re = /<picture\b[^>]*>[\s\S]*?<\/picture>|<img\b[^>]*>/gi;
+  const re = /<picture\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/picture>|<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
   const renderedHtml = stripNonRenderedBlocks(html);
   let m: RegExpExecArray | null;
   while ((m = re.exec(renderedHtml))) {
@@ -884,9 +889,9 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
   // cheapest performance proxy available without a browser — count
   // the script / stylesheet / image requests the HTML declares.
   const resourceCount =
-    (html.match(/<script\b[^>]*\bsrc\s*=/gi) ?? []).length +
-    (html.match(/<link\b[^>]*\brel\s*=\s*["'][^"']*stylesheet/gi) ?? []).length +
-    (html.match(/<img\b[^>]*\bsrc\s*=/gi) ?? []).length;
+    (html.match(/<script\b(?:[^>"']|"[^"]*"|'[^']*')*?\bsrc\s*=/gi) ?? []).length +
+    (html.match(/<link\b(?:[^>"']|"[^"]*"|'[^']*')*?\brel\s*=\s*["'][^"']*stylesheet/gi) ?? []).length +
+    (html.match(/<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\bsrc\s*=/gi) ?? []).length;
   checks.push(
     mk(
       "Resource requests (HTML-declared)",
@@ -1013,7 +1018,7 @@ function readJsonLd(html: string) {
   const parsed: unknown[] = [];
   let blockCount = 0;
   let invalid = 0;
-  for (const [, attrs, inner] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const [, attrs, inner] of html.matchAll(/<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi)) {
     if (!isJsonLdScript(attrs)) continue;
     blockCount++;
     try {
@@ -1207,7 +1212,7 @@ function extractLocs(xml: string): string[] {
   // values are. Mirrors the BotView parse_sitemap() fix (issue #149).
   const out: string[] = [];
   for (const m of xml.matchAll(
-    /<(?:[\w.-]+:)?loc(?:\s[^>]*)?>(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))<\/(?:[\w.-]+:)?loc>/gi,
+    /<(?:[\w.-]+:)?loc(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))<\/(?:[\w.-]+:)?loc>/gi,
   )) {
     const url = (m[1] ?? decodeHtmlEntities(m[2] ?? "")).trim();
     if (url) out.push(url);
@@ -1425,7 +1430,7 @@ async function analyzeMetaTags(url: string, page: FetchResult): Promise<SeoToolR
   const charset = charsetTag ? attr(charsetTag, "charset") : getMeta(html, "content-type");
   add("Charset", charset);
   add("Favicon", getFavicon(html), 1, "warn");
-  const langTag = html.match(/<html\b[^>]*>/i)?.[0];
+  const langTag = html.match(/<html\b(?:[^>"']|"[^"]*"|'[^']*')*>/i)?.[0];
   const lang = langTag ? attr(langTag, "lang") : null;
   add("Language (html lang)", lang, 1, "warn");
   const fails = failCount(checks);
@@ -1734,7 +1739,7 @@ export interface LinkInfo {
 export function collectLinks(html: string, finalUrl: string): LinkInfo[] {
   const out: LinkInfo[] = [];
   const origin = new URL(finalUrl).origin;
-  const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  const re = /<a\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a>/gi;
   const renderedHtml = stripNonRenderedBlocks(html);
   let m: RegExpExecArray | null;
   while ((m = re.exec(renderedHtml))) {
@@ -1804,7 +1809,7 @@ async function analyzeLocal(url: string, page: FetchResult): Promise<SeoToolResu
   if (street) items.push({ label: "Address", value: street + (zip ? `, ${zip}` : ""), status: "pass" });
   const mapsLink =
     /href\s*=\s*["'][^"']*(google\.com\/maps|maps\.google|goo\.gl\/maps|maps\.app\.goo\.gl)/i.test(html) ||
-    /<iframe[^>]*src\s*=\s*["'][^"']*google\.com\/maps\/embed/i.test(html);
+    /<iframe(?:[^>"']|"[^"]*"|'[^']*')*?\bsrc\s*=\s*["'][^"']*google\.com\/maps\/embed/i.test(html);
   checks.push(
     mk("Google Maps link or embed", mapsLink ? "pass" : "warn", mapsLink ? "The page links to or embeds Google Maps — visitors can get directions in one tap." : "No Google Maps link or embedded map found. A directions link is one of the highest-converting elements on a local page."),
   );
@@ -2202,13 +2207,13 @@ export interface HeadingInfo {
 }
 
 function stripNonRenderedBlocks(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+  return html.replace(/<!--[\s\S]*?-->|<(script|style|noscript|template|svg)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>/gi, " ");
 }
 
 export function collectHeadings(html: string): HeadingInfo[] {
   const headingHtml = stripNonRenderedBlocks(html);
   const out: HeadingInfo[] = [];
-  const re = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+  const re = /<h([1-6])\b(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/h\1>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(headingHtml))) {
     out.push({ level: Number(m[1]), text: stripTags(m[2]).replace(/\s+/g, " ").trim() });
@@ -2284,7 +2289,7 @@ async function analyzeHeadings(url: string, page: FetchResult): Promise<SeoToolR
 /* ---------------- 15. Readability ---------------- */
 
 export function extractVisibleText(html: string): string {
-  const noBlocks = html.replace(/<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  const noBlocks = html.replace(/<(script|style|noscript|template|svg)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1>/gi, " ");
   return stripTags(noBlocks)
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
@@ -2388,14 +2393,14 @@ export function detectNonEnglishText(text: string, lang?: string | null): boolea
 }
 
 export function extractPageLanguage(html: string): string | null {
-  const htmlTag = html.match(/<html\b[^>]*>/i)?.[0];
+  const htmlTag = html.match(/<html\b(?:[^>"']|"[^"]*"|'[^']*')*>/i)?.[0];
   const exactAttr = (tag: string, name: string): string | null => {
     const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
     return m ? m[1] ?? m[2] ?? m[3] ?? null : null;
   };
   const lang = htmlTag ? exactAttr(htmlTag, "lang") ?? exactAttr(htmlTag, "xml:lang") : null;
   if (lang) return lang;
-  const metaRe = /<meta\b[^>]*>/gi;
+  const metaRe = /<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
   let m: RegExpExecArray | null;
   while ((m = metaRe.exec(html))) {
     // Exact attribute names only: attr()'s word-boundary match would read
@@ -2515,12 +2520,12 @@ async function analyzeReadability(url: string, page: FetchResult): Promise<SeoTo
 /* ---------------- 16. SERP preview ---------------- */
 
 export function extractTitle(html: string): string | null {
-  const m = stripNonRenderedBlocks(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const m = stripNonRenderedBlocks(html).match(/<title(?:[^>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/title>/i);
   return m ? stripTags(m[1]).replace(/\s+/g, " ").trim() || null : null;
 }
 
 export function extractMetaDescription(html: string): string | null {
-  const re = /<meta\b[^>]*>/gi;
+  const re = /<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
   const renderedHtml = stripNonRenderedBlocks(html);
   let m: RegExpExecArray | null;
   while ((m = re.exec(renderedHtml))) {
@@ -2749,7 +2754,7 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
   const html = page.body;
   const checks: WCheck[] = [];
   const entries: { lang: string; href: string }[] = [];
-  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+  for (const m of html.matchAll(/<link\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
     const tag = m[0];
     if (!/rel\s*=\s*["'][^"']*alternate/i.test(tag)) continue;
     const lang = tag.match(/hreflang\s*=\s*["']([^"']+)["']/i)?.[1];
