@@ -33,7 +33,7 @@ python3 botview.py overview https://example.com --json
 - Structured data (JSON-LD) — presence and types
 - Readable-text ratio (real content vs. page weight)
 - `llms.txt` present, valid, and **containing real markdown links** (bare paths fail)
-- AI crawlers allowed in robots.txt — GPTBot, ChatGPT-User, ClaudeBot, Claude-Web, PerplexityBot, Google-Extended, CCBot, Bytespider
+- AI crawlers allowed in robots.txt — OAI-SearchBot, ChatGPT-User, Claude-SearchBot, PerplexityBot, GPTBot, ClaudeBot, Google-Extended, CCBot, Bytespider, Meta-ExternalAgent
 - Sitemap present, with URL count
 
 ### What the overview checks
@@ -50,14 +50,14 @@ zero-dependency (standard library only).
 
 Fetching uses `curl` (HTTP/2) under the hood: plain HTTP/1.1 clients get early-closed connections from several Cloudflare/Vercel hosts and report healthy pages as broken. See the [ai-visibility skill](../skills/ai-visibility/SKILL.md) for the full method, including the Cloudflare managed-robots trap this tool was built to catch.
 
-### Reference scores (2026-11-30)
+### Reference scores (2026-12-06)
 
 | Site | Score |
 |---|---|
-| frinjo.me | 94/100 |
-| igaf.me | 94/100 |
+| frinjo.me | 100/100 |
+| igaf.me | 100/100 |
 | usaattorneys.company | 99/100 |
 
-usaattorneys.company scores 99/100 on the live BotView (frinjo.me/botview); a CLI audit from a datacenter IP returns HTTP 403 because Cloudflare's WAF blocks that fetcher — the site itself allows all 8 AI crawlers in robots.txt.
+usaattorneys.company scores 99/100 on the live BotView (frinjo.me/botview); a CLI audit from a datacenter IP returns HTTP 403 because Cloudflare's WAF blocks that fetcher — the site itself allows all 10 AI crawlers in robots.txt. The frinjo.me and igaf.me rows are fresh re-runs from 2026-12-06; the usaattorneys.company row is from 2026-11-30, when it was last measurable on the live BotView.
 
 MIT licensed — see [../LICENSE](../LICENSE).
