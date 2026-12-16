@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Fixture-based integration tests for the hreflang analyzer (`tools/src/lib/analyzers.test.ts`): no annotations, full valid set, missing x-default, duplicate language, missing self-reference, relative href, invalid code, en-GB region code, and HTTP Link-header annotations (fixes #90) (2026-12-11).
 - BotView view and generate modes now have unit tests (`tools/test_botview_view_generate.py`, 7 tests) (#129, fixes #127) (2026-12-06).
 - The 4 new analyzers (headings, readability, serp-preview, security-headers) are now exposed in the web UI (#87, fixes #72) (2026-12-04).
 - BotView site-overview crawl mode (#38, fixes #7) (2026-11-30).
