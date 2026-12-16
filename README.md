@@ -125,15 +125,18 @@ python3 tools/botview.py overview https://example.com
 
 ## Development
 
-The tools live in `tools/` and are developed standalone — install, typecheck
-and test from that directory:
+The tools live in `tools/`, but you do not need to `cd` there: a root
+`package.json` delegates into `tools/` (`npm --prefix tools …`), so from
+a fresh clone this installs dependencies and runs the full suite green:
 
 ```bash
-cd tools
-npm install
-npm run typecheck   # tsc --noEmit
+npm install         # also installs the tools/ dependencies (postinstall)
+npm run typecheck   # tsc --noEmit, in tools/
 npm test            # compiles src/lib + tests, runs them with node:test
 ```
+
+Working directly in `tools/` still works — `cd tools && npm install &&
+npm run typecheck && npm test` runs the same commands.
 
 `tools/package.json` pins Next.js + React (the versions the code's App Router
 usage needs) and `tools/tsconfig.json` wires up the `@/*` path alias the
