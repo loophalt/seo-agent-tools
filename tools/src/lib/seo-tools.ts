@@ -632,6 +632,8 @@ export interface ImgInfo {
   format: string;
   lazy: boolean;
   hasDims: boolean;
+  /** src was a lazy-load placeholder; src above is the real data-src file. */
+  lazyPlaceholder: boolean;
 }
 
 function imageFormatOf(url: string): string {
@@ -699,6 +701,23 @@ function bestSrcsetCandidate(srcset: string | null): string | null {
   return best;
 }
 
+/**
+ * A lazy-load placeholder src: an inline data URI, about:blank / "#", or a
+ * file named like one (placeholder.gif, blank.png, 1x1.gif, spacer.gif,
+ * transparent.png, …). Such a src is swapped for the real image by script,
+ * so auditing it judges a 1x1 GIF instead of the file that actually loads
+ * (#238). A real file that merely contains one of these words inside a
+ * longer name (blanket.jpg, downloading.jpg) does not match.
+ */
+function isPlaceholderSrc(url: string): boolean {
+  const value = url.trim().toLowerCase();
+  if (!value) return false;
+  if (value.startsWith("data:") || value === "about:blank" || value === "#") return true;
+  const path = value.split(/[?#]/)[0];
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return /(^|[-_.])(placeholder|blank|spacer|transparent|pixel|1x1|dummy|empty|loading)([-_.]|$)/.test(name);
+}
+
 export function collectImages(html: string, base: string): ImgInfo[] {
   const out: ImgInfo[] = [];
   // Walk <picture> blocks and standalone <img> tags in document order so a
@@ -729,9 +748,25 @@ export function collectImages(html: string, base: string): ImgInfo[] {
     // An empty/missing src must never resolve to the page URL itself:
     // fall back to a srcset candidate, and leave src empty when the
     // markup offers no fetchable URL at all.
+    const srcAttr = (attr(tag, "src") ?? "").trim();
+    const dataSrc = (attr(tag, "data-src") ?? "").trim();
+    const dataSrcset = attr(tag, "data-srcset");
+    // Lazy-load setups ship src as a placeholder (often a 1x1 data-URI GIF)
+    // with the real URL in data-src, swapped in by script. Audit that real
+    // file — format, reachability and weight used to judge the placeholder,
+    // so a 2 MB hero behind one passed as a tiny GIF (#238). A real src
+    // still wins over data-src, and a placeholder with no real alternative
+    // (a genuine inline image) is kept as before.
+    const firstReal = (...candidates: (string | null | undefined)[]) =>
+      candidates.find((c) => c && !isPlaceholderSrc(c)) ?? null;
+    const lazySrc = isPlaceholderSrc(srcAttr)
+      ? firstReal(dataSrc, bestSrcsetCandidate(dataSrcset), bestSrcsetCandidate(imgSrcset), sourceCandidates[0])
+      : null;
+    const lazyPlaceholder = lazySrc !== null;
     const rawSrc =
-      attr(tag, "src") ||
-      attr(tag, "data-src") ||
+      lazySrc ||
+      srcAttr ||
+      dataSrc ||
       bestSrcsetCandidate(imgSrcset) ||
       sourceCandidates[0] ||
       "";
@@ -743,7 +778,12 @@ export function collectImages(html: string, base: string): ImgInfo[] {
         // keep raw
       }
     }
-    const offered = [rawSrc, ...srcsetCandidates(imgSrcset), ...sourceCandidates];
+    const offered = [
+      rawSrc,
+      ...(lazyPlaceholder ? srcsetCandidates(dataSrcset) : []),
+      ...srcsetCandidates(imgSrcset),
+      ...sourceCandidates,
+    ].filter((u) => !lazyPlaceholder || !isPlaceholderSrc(u));
     const offeredFormats = offered.map(imageFormatOf);
     // If any offered candidate (or a <source type>) is WebP/AVIF, modern
     // browsers get a modern format even when the fallback <img src> is a
@@ -759,8 +799,10 @@ export function collectImages(html: string, base: string): ImgInfo[] {
       src,
       alt: attr(tag, "alt"),
       format,
-      lazy: (attr(tag, "loading") ?? "").toLowerCase() === "lazy",
+      // A placeholder swap defers the real file just like loading="lazy".
+      lazy: lazyPlaceholder || (attr(tag, "loading") ?? "").toLowerCase() === "lazy",
       hasDims: attr(tag, "width") !== null && attr(tag, "height") !== null,
+      lazyPlaceholder,
     });
   }
   return out;
@@ -2007,6 +2049,7 @@ async function analyzeImages(url: string, page: FetchResult): Promise<SeoToolRes
   const lazy = images.filter((i) => i.lazy);
   const heroLazy = images[0].lazy;
   const lazyBelow = images.slice(1).filter((i) => i.lazy).length;
+  const placeholderCount = images.filter((i) => i.lazyPlaceholder).length;
   checks.push(
     mk(
       "Lazy loading",
@@ -2019,6 +2062,10 @@ async function analyzeImages(url: string, page: FetchResult): Promise<SeoToolRes
             : lazyBelow > 0
               ? "The first image loads eagerly and images further down are lazy."
               : "Below-the-fold images should be lazy; the hero image should not."
+      }${
+        placeholderCount > 0
+          ? ` ${placeholderCount} image(s) ship a placeholder src with the real URL in data-src (lazy-load pattern); the data-src file is audited instead of the placeholder.`
+          : ""
       }`,
     ),
   );
@@ -2085,7 +2132,7 @@ async function analyzeImages(url: string, page: FetchResult): Promise<SeoToolRes
   }
   const items: SeoResultItem[] = images.slice(0, 50).map((i) => ({
     label: i.src.length > 90 ? i.src.slice(0, 90) + "…" : i.src,
-    value: `alt: ${i.alt === null ? "MISSING" : i.alt.trim() === "" ? "(empty)" : `“${i.alt.slice(0, 60)}”`} · ${i.format} · ${i.lazy ? "lazy" : "eager"} · ${i.hasDims ? "dimensions set" : "no dimensions"}`,
+    value: `alt: ${i.alt === null ? "MISSING" : i.alt.trim() === "" ? "(empty)" : `“${i.alt.slice(0, 60)}”`} · ${i.format} · ${i.lazy ? "lazy" : "eager"} · ${i.hasDims ? "dimensions set" : "no dimensions"}${i.lazyPlaceholder ? " · placeholder src (data-src audited)" : ""}`,
     status: i.alt === null ? "fail" : i.alt.trim() === "" ? "warn" : "pass",
   }));
   return finish(

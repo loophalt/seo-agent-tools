@@ -323,6 +323,67 @@ describe("collectImages — srcset and <picture>", () => {
     const [image] = collectImages(`<img data-src="/lazy.jpg" alt="Lazy">`, `${ORIGIN}/`);
     assert.equal(image.src, `${ORIGIN}/lazy.jpg`);
     assert.equal(image.alt, "Lazy");
+    assert.equal(image.lazyPlaceholder, false);
+  });
+
+  it("audits data-src when src is a data-URI lazy-load placeholder (#238)", () => {
+    const [image] = collectImages(
+      `<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="/hero-2mb.jpg" alt="Hero">`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(image.src, `${ORIGIN}/hero-2mb.jpg`);
+    assert.equal(image.format, "jpg");
+    assert.equal(image.lazy, true);
+    assert.equal(image.lazyPlaceholder, true);
+  });
+
+  it("audits data-src when src is a placeholder file (#238)", () => {
+    for (const placeholder of ["/img/placeholder.gif", "/blank.png", "/assets/1x1.gif", "/spacer.gif?v=2"]) {
+      const [image] = collectImages(
+        `<img src="${placeholder}" data-src="/photo.webp" alt="Photo">`,
+        `${ORIGIN}/`,
+      );
+      assert.equal(image.src, `${ORIGIN}/photo.webp`, placeholder);
+      assert.equal(image.format, "webp", placeholder);
+      assert.equal(image.lazyPlaceholder, true, placeholder);
+    }
+  });
+
+  it("falls back to data-srcset/srcset behind a placeholder src (#238)", () => {
+    const [fromDataSrcset] = collectImages(
+      `<img src="data:image/gif;base64,R0lGOD" data-srcset="/hero-400.webp 400w, /hero-800.webp 800w" alt="Hero">`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(fromDataSrcset.src, `${ORIGIN}/hero-800.webp`);
+    assert.equal(fromDataSrcset.lazyPlaceholder, true);
+
+    const [fromSrcset] = collectImages(
+      `<img src="/placeholder.png" srcset="/hero-800.jpg 800w" alt="Hero">`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(fromSrcset.src, `${ORIGIN}/hero-800.jpg`);
+    assert.equal(fromSrcset.format, "jpg");
+  });
+
+  it("keeps a placeholder src with no real alternative, and real names that contain placeholder words (#238)", () => {
+    const uri = "data:image/png;base64,AAAA";
+    const [inline] = collectImages(`<img src="${uri}" alt="Inline">`, `${ORIGIN}/`);
+    assert.equal(inline.src, uri);
+    assert.equal(inline.lazyPlaceholder, false);
+
+    const [alsoPlaceholder] = collectImages(
+      `<img src="/placeholder.gif" data-src="data:image/gif;base64,R0lGOD" alt="X">`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(alsoPlaceholder.src, `${ORIGIN}/placeholder.gif`);
+    assert.equal(alsoPlaceholder.lazyPlaceholder, false);
+
+    const [real] = collectImages(
+      `<img src="/photos/blanket.jpg" data-src="/other.jpg" alt="Blanket">`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(real.src, `${ORIGIN}/photos/blanket.jpg`);
+    assert.equal(real.lazyPlaceholder, false);
   });
 
   it("keeps plain <img src> behaviour unchanged and in order", () => {
