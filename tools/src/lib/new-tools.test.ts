@@ -205,6 +205,27 @@ describe("readabilityStats", () => {
     assert.ok(s.grade <= 4, `expected low grade, got ${s.grade}`);
   });
 
+  it("does not split sentences on abbreviations, decimals or initials (#251)", () => {
+    const s = readabilityStats("Dr. Smith paid 3.5 dollars for it. Then he left.");
+    assert.equal(s.sentences, 2);
+    assert.equal(s.words, 10);
+    assert.equal(s.avgSentenceWords, 5);
+    assert.equal(
+      readabilityStats("J. R. R. Tolkien wrote it. It sold well.").sentences,
+      2,
+    );
+    assert.equal(
+      readabilityStats("Use e.g. this one, i.e. that one. Done!").sentences,
+      2,
+    );
+    assert.equal(
+      readabilityStats("Mr. Jones met Prof. Lee at example.com. They talked.").sentences,
+      2,
+    );
+    // Real terminators still split, including ? and ! runs.
+    assert.equal(readabilityStats("Really? Yes! Maybe...").sentences, 3);
+  });
+
   it("scores dense prose lower than simple prose", () => {
     const dense =
       "The conceptualization of interdisciplinary methodological frameworks necessitates a comprehensive re-evaluation of pre-existing paradigmatic assumptions.";
