@@ -1180,6 +1180,40 @@ describe("competitor analyzer", () => {
       "You: LocalBusiness, Store · Competitor: Article, Person",
     );
   });
+  it("judges title length by distance from the 30-60 ideal, not raw length (#247)", async (t) => {
+    const withTitle = (n: number) =>
+      GOOD_HTML.replace(/<title>[^<]*<\/title>/, `<title>${"T".repeat(n)}</title>`);
+    // Your well-sized 50-char title beats a 200-char one Google truncates.
+    let restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: { status: 200, body: withTitle(50) },
+        "https://example.org/": { status: 200, body: withTitle(200) },
+      }),
+    );
+    t.after(restore);
+    let result = await runSeoCheck("competitor", { url: `${ORIGIN}/`, url2: "https://example.org/" });
+    assert.equal(checkStatus(result, "Title length"), "pass");
+    assert.match(
+      result.checks.find((c) => c.label === "Title length")?.detail ?? "",
+      /You: 50 chars · Competitor: 200 chars \(aim for 30–60\) — you're ahead\./,
+    );
+    restore();
+    // And the reverse: your over-long title loses to their 50-char one.
+    restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: { status: 200, body: withTitle(200) },
+        "https://example.org/": { status: 200, body: withTitle(50) },
+      }),
+    );
+    t.after(restore);
+    result = await runSeoCheck("competitor", { url: `${ORIGIN}/`, url2: "https://example.org/" });
+    assert.equal(checkStatus(result, "Title length"), "fail");
+    assert.match(
+      result.checks.find((c) => c.label === "Title length")?.detail ?? "",
+      /competitor is ahead\./,
+    );
+  });
+
   it("scores 100 vs a thin competitor page (100 vs 37)", async (t) => {
     const restore = installFetchStub(
       goodPageRoutes({ "https://example.org/": { status: 200, body: COMPETITOR_HTML } }),

@@ -2480,7 +2480,22 @@ async function analyzeCompetitor(url: string, page: FetchResult, url2: string): 
     mk("Overall score", a.score >= b.score ? "pass" : "warn", `Your page scores ${a.score}/100 vs the competitor's ${b.score}/100 on the same on-page rubric.`, 3),
     cmp("Response time", a.ms, b.ms, false, (n) => `${n.toLocaleString()} ms`),
     cmp("Word count", a.words, b.words, true, (n) => n.toLocaleString()),
-    cmp("Title length", a.titleLen, b.titleLen, true),
+    // Title length is judged by distance from the 30-60 char ideal
+    // range the on-page checker uses (#247): a 200-char title that
+    // Google truncates must not beat a well-sized 50-char one just
+    // for being longer.
+    (() => {
+      const dist = (n: number) => (n < 30 ? 30 - n : n > 60 ? n - 60 : 0);
+      const da = dist(a.titleLen);
+      const db = dist(b.titleLen);
+      const verdict =
+        da === db ? " — tied." : da < db ? " — you're ahead." : " — competitor is ahead.";
+      return mk(
+        "Title length",
+        a.titleLen === 0 ? "fail" : da === 0 ? "pass" : da - db > 10 ? "fail" : "warn",
+        `You: ${a.titleLen} chars · Competitor: ${b.titleLen} chars (aim for 30–60)${verdict}`,
+      );
+    })(),
     mk("Meta description", a.descLen > 0 && b.descLen === 0 ? "pass" : a.descLen === 0 ? "fail" : "pass", `You: ${a.descLen} chars · Competitor: ${b.descLen} chars.`),
     mk("H1 headings", a.h1 === 1 ? "pass" : "warn", `You: ${a.h1} H1 · Competitor: ${b.h1} H1 (exactly one each is ideal).`),
     cmp("H2 sections", a.h2, b.h2),
