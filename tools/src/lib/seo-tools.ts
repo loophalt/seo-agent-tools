@@ -2150,19 +2150,34 @@ async function analyzeImages(url: string, page: FetchResult): Promise<SeoToolRes
         res: await fetchSafeOrNull(src, IMAGE_WEIGHT_FAIL_BYTES, { measureOnly: true }),
       })),
     );
-    const broken = fetched.filter((f) => !f.res || f.res.status >= 400);
+    // A 200 is not enough (#241): a soft-404, login-wall or
+    // hotlink-protection page is served as text/html with a success
+    // status, and used to pass as a reachable, lightweight image. A
+    // declared non-image Content-Type counts as broken;
+    // application/octet-stream (some CDNs serve images that way) and a
+    // missing header are given the benefit of the doubt.
+    const contentTypeOf = (f: (typeof fetched)[number]) =>
+      (f.res?.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    const isNonImage = (f: (typeof fetched)[number]) => {
+      const ct = contentTypeOf(f);
+      return ct !== "" && !ct.startsWith("image/") && ct !== "application/octet-stream";
+    };
+    const broken = fetched.filter((f) => !f.res || f.res.status >= 400 || isNonImage(f));
     checks.push(
       mk(
         "Image files reachable",
         broken.length === 0 ? "pass" : broken.length > uniqueSrcs.length / 2 ? "fail" : "warn",
         broken.length === 0
           ? `All ${uniqueSrcs.length} sampled image file(s) return HTTP 200.`
-          : `${broken.length} of ${uniqueSrcs.length} sampled image(s) are broken (HTTP ≥ 400 or unreachable): ${broken.slice(0, 3).map((f) => f.src).join(", ")}${broken.length > 3 ? "…" : ""}`,
+          : `${broken.length} of ${uniqueSrcs.length} sampled image(s) are broken (HTTP ≥ 400, unreachable, or not an image): ${broken
+              .slice(0, 3)
+              .map((f) => (isNonImage(f) ? `${f.src} (Content-Type: ${contentTypeOf(f)})` : f.src))
+              .join(", ")}${broken.length > 3 ? "…" : ""}`,
         3,
       ),
     );
     const sized = fetched
-      .filter((f) => f.res && f.res.status < 400)
+      .filter((f) => f.res && f.res.status < 400 && !isNonImage(f))
       .map((f) => {
         const declared = Number(f.res!.headers.get("content-length"));
         const bytes = f.res!.bytes ?? 0;

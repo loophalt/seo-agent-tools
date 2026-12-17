@@ -824,6 +824,43 @@ describe("images analyzer", () => {
     });
   });
 
+  describe("soft-404 image responses (#241)", () => {
+    const page =
+      `<!doctype html><html><head><title>Soft 404</title></head><body><h1>Soft 404</h1>` +
+      `<img src="/hero.webp" alt="Hero" width="1200" height="630"></body></html>`;
+    const run = async (route: StubRoute) => {
+      const restore = installFetchStub(
+        goodPageRoutes({
+          [`${ORIGIN}/`]: { status: 200, body: page },
+          [`${ORIGIN}/hero.webp`]: route,
+        }),
+      );
+      try {
+        return await runSeoCheck("images", { url: `${ORIGIN}/` });
+      } finally {
+        restore();
+      }
+    };
+
+    it("fails reachability when the image URL serves an HTML error page with 200", async () => {
+      const result = await run({ status: 200, body: "<html>not found</html>", headers: { "content-type": "text/html; charset=utf-8" } });
+      assert.equal(checkStatus(result, "Image files reachable"), "fail");
+      const detail = result.checks.find((c) => c.label === "Image files reachable")?.detail ?? "";
+      assert.match(detail, /not an image/);
+      assert.match(detail, /Content-Type: text\/html/);
+      // The HTML error page is not weighed as a lightweight image.
+      const weight = result.checks.find((c) => c.label === "Image file weight");
+      assert.equal(weight?.detail, "No sampled image exceeds 200 KB.");
+    });
+
+    it("passes an image Content-Type, octet-stream, and a missing header", async () => {
+      for (const headers of [{ "content-type": "image/webp" }, { "content-type": "application/octet-stream" }, undefined]) {
+        const result = await run({ status: 200, body: "x", headers });
+        assert.equal(checkStatus(result, "Image files reachable"), "pass");
+      }
+    });
+  });
+
   it("warns when the page has no images", async (t) => {
     const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: BAD_HTML } }));
     t.after(restore);
