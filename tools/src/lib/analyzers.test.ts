@@ -111,6 +111,26 @@ describe("technical analyzer", () => {
     );
   });
 
+  it("resolves a relative canonical against <base href> (#215)", async (t) => {
+    const page = GOOD_HTML.replace(
+      '<link rel="canonical" href="https://example.com/">',
+      '<base href="/app/">\n<link rel="canonical" href="about">',
+    );
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: { status: 200, body: page },
+        [`${ORIGIN}/app/about`]: { status: 200, body: GOOD_HTML },
+      }),
+    );
+    t.after(restore);
+    const result = await runSeoCheck("technical", { url: `${ORIGIN}/` });
+    assert.equal(checkStatus(result, "Canonical target valid"), "pass");
+    assert.match(
+      result.checks.find((c) => c.label === "Canonical target valid")?.detail ?? "",
+      /https:\/\/example\.com\/app\/about/,
+    );
+  });
+
   it("still fails a relative canonical that points at a 404", async (t) => {
     const page = GOOD_HTML.replace(
       '<link rel="canonical" href="https://example.com/">',

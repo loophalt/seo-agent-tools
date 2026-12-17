@@ -606,6 +606,28 @@ function getCanonicals(html: string): string[] {
   return hrefs;
 }
 
+/**
+ * The document base URL a browser would resolve relative URLs against:
+ * the first rendered `<base>` element that carries an href, itself
+ * resolved against the page URL, or the page URL when there is none
+ * (#215). A `<base target>` without href does not count, later `<base>`
+ * elements are ignored, and a commented-out, `<template>` or
+ * non-http(s) base never redirects resolution.
+ */
+function documentBaseUrl(html: string, pageUrl: string): string {
+  for (const tag of allTags(stripNonRenderedBlocks(html), "base")) {
+    const href = attr(tag, "href");
+    if (href === null) continue;
+    try {
+      const resolved = new URL(href.trim(), pageUrl);
+      return /^https?:$/.test(resolved.protocol) ? resolved.toString() : pageUrl;
+    } catch {
+      return pageUrl;
+    }
+  }
+  return pageUrl;
+}
+
 function getCanonical(html: string): string | null {
   return getCanonicals(html)[0] ?? null;
 }
@@ -700,6 +722,7 @@ function bestSrcsetCandidate(srcset: string | null): string | null {
 }
 
 export function collectImages(html: string, base: string): ImgInfo[] {
+  const resolutionBase = documentBaseUrl(html, base);
   const out: ImgInfo[] = [];
   // Walk <picture> blocks and standalone <img> tags in document order so a
   // picture's <source> candidates are credited to the <img> inside it,
@@ -738,7 +761,7 @@ export function collectImages(html: string, base: string): ImgInfo[] {
     let src = rawSrc;
     if (rawSrc) {
       try {
-        src = new URL(rawSrc, base).toString();
+        src = new URL(rawSrc, resolutionBase).toString();
       } catch {
         // keep raw
       }
@@ -770,11 +793,12 @@ function countLinks(html: string, finalUrl: string): { internal: number; externa
   let internal = 0;
   let external = 0;
   const origin = new URL(finalUrl).origin;
+  const resolutionBase = documentBaseUrl(html, finalUrl);
   for (const tag of allTags(stripNonRenderedBlocks(html), "a")) {
     const href = attr(tag, "href");
     if (!href || href.startsWith("#") || /^(mailto|tel|javascript):/i.test(href)) continue;
     try {
-      const u = new URL(href, finalUrl);
+      const u = new URL(href, resolutionBase);
       if (u.origin === origin) internal++;
       else if (/^https?:$/.test(u.protocol)) external++;
     } catch {
@@ -1033,11 +1057,12 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
   if (canonical) {
     // A canonical href is commonly relative ("/about") or
     // protocol-relative ("//example.com/about"): resolve it against the
-    // fetched page URL before comparing or fetching it, or a perfectly
+    // document base URL (<base href> when declared, else the fetched
+    // page URL, #215) before comparing or fetching it, or a perfectly
     // valid canonical is reported as unreachable.
     let canonicalUrl: string | null = null;
     try {
-      canonicalUrl = new URL(canonical, page.finalUrl).toString();
+      canonicalUrl = new URL(canonical, documentBaseUrl(html, page.finalUrl)).toString();
     } catch {
       canonicalUrl = null;
     }
@@ -2131,6 +2156,7 @@ function linkAnchorText(tag: string, inner: string): string {
 export function collectLinks(html: string, finalUrl: string): LinkInfo[] {
   const out: LinkInfo[] = [];
   const origin = new URL(finalUrl).origin;
+  const resolutionBase = documentBaseUrl(html, finalUrl);
   const re = /<a\b((?:[^>"']+|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/a>/gi;
   const renderedHtml = stripNonRenderedBlocks(html);
   let m: RegExpExecArray | null;
@@ -2140,7 +2166,7 @@ export function collectLinks(html: string, finalUrl: string): LinkInfo[] {
     if (!href || href.startsWith("#") || /^(mailto|tel|javascript):/i.test(href)) continue;
     let u: URL;
     try {
-      u = new URL(href, finalUrl);
+      u = new URL(href, resolutionBase);
     } catch {
       continue;
     }
@@ -3637,7 +3663,14 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
       ),
     );
     const selfNorm = page.finalUrl.replace(/\/$/, "");
-    const selfRef = entries.some((e) => e.href.replace(/\/$/, "") === selfNorm);
+    const resolutionBase = documentBaseUrl(html, page.finalUrl);
+    const selfRef = entries.some((e) => {
+      try {
+        return new URL(e.href, resolutionBase).toString().replace(/\/$/, "") === selfNorm;
+      } catch {
+        return e.href.replace(/\/$/, "") === selfNorm;
+      }
+    });
     checks.push(
       mk(
         "Self-referencing alternate",

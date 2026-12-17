@@ -244,6 +244,44 @@ describe("collectLinks", () => {
     );
   });
 
+  it("resolves relative hrefs against <base href>, not the page URL (#215)", () => {
+    const html = `<base href="https://example.com/app/"><a href="guide">Guide</a><a href="/top">Top</a>`;
+    const links = collectLinks(html, `${ORIGIN}/blog/post`);
+    assert.deepEqual(
+      links.map((l) => l.href),
+      [`${ORIGIN}/app/guide`, `${ORIGIN}/top`],
+    );
+    // A relative <base href> is itself resolved against the page URL,
+    // and a <base> on another origin makes relative links external.
+    const cdn = collectLinks(
+      `<base href="https://cdn.example.net/app/"><a href="guide">Guide</a>`,
+      `${ORIGIN}/blog/post`,
+    );
+    assert.equal(cdn[0].href, "https://cdn.example.net/app/guide");
+    assert.equal(cdn[0].internal, false);
+    const relativeBase = collectLinks(
+      `<base href="../app/"><a href="guide">Guide</a>`,
+      `${ORIGIN}/blog/post`,
+    );
+    assert.equal(relativeBase[0].href, `${ORIGIN}/app/guide`);
+  });
+
+  it("ignores commented, template, later and non-http <base> elements (#215)", () => {
+    for (const html of [
+      `<!-- <base href="https://example.com/app/"> --><a href="guide">Guide</a>`,
+      `<template><base href="https://example.com/app/"></template><a href="guide">Guide</a>`,
+      `<base href="javascript:alert(1)"><a href="guide">Guide</a>`,
+    ]) {
+      assert.equal(collectLinks(html, `${ORIGIN}/blog/post`)[0].href, `${ORIGIN}/blog/guide`);
+    }
+    // The first <base> with an href wins; a target-only base is skipped.
+    const first = collectLinks(
+      `<base target="_blank"><base href="/app/"><base href="/other/"><a href="guide">Guide</a>`,
+      `${ORIGIN}/blog/post`,
+    );
+    assert.equal(first[0].href, `${ORIGIN}/app/guide`);
+  });
+
   it("does not read data-href/data-rel as href/rel", () => {
     const html = `<a data-href="https://example.org/" data-rel="nofollow" href="/real">Real</a>`;
     const links = collectLinks(html, `${ORIGIN}/`);
@@ -333,6 +371,14 @@ describe("collectImages — srcset and <picture>", () => {
     assert.deepEqual(images.map((i) => i.src), [`${ORIGIN}/a.jpg`, `${ORIGIN}/b.jpg`, `${ORIGIN}/c.png`]);
     assert.deepEqual(images.map((i) => i.format), ["jpg", "avif", "png"]);
     assert.equal(images[2].lazy, true);
+  });
+});
+
+describe("collectImages — <base href> (#215)", () => {
+  it("resolves relative image srcs against <base href>", () => {
+    const html = `<base href="https://cdn.example.com/app/"><img src="hero.webp" alt="Hero">`;
+    const [image] = collectImages(html, `${ORIGIN}/blog/post`);
+    assert.equal(image.src, "https://cdn.example.com/app/hero.webp");
   });
 });
 
