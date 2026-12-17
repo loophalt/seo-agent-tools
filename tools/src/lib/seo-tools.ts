@@ -3074,12 +3074,31 @@ export interface ReadabilityStats {
   language: DetectedLanguage;
 }
 
+/**
+ * Count sentences without splitting on the periods inside decimals
+ * (3.5), domains/URLs (example.com), initials (J. R. R. Tolkien) or
+ * common abbreviations (Dr., e.g., i.e.) — a plain split on /[.!?]+/
+ * counted "Dr. Smith paid 3.5 dollars. Then he left." as 4 sentences
+ * instead of 2, skewing average sentence length, Flesch and grade
+ * (#251). Protected periods are swapped for a placeholder first;
+ * abbreviations that commonly end a sentence (etc., p.m.) are left
+ * alone so their final period still terminates.
+ */
+function countSentences(text: string): number {
+  const protectedText = text
+    .replace(/(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])/g, "\u0001")
+    .replace(/\b(?:Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|approx|dept|fig|No|e\u0001g|i\u0001e)\./gi,
+      (m) => m.replace(/\./g, "\u0001"))
+    .replace(/\b[A-Z]\./g, (m) => m.replace(".", "\u0001"));
+  return Math.max(
+    1,
+    protectedText.split(/[.!?]+/).filter((s) => s.trim().length > 0).length,
+  );
+}
+
 export function readabilityStats(text: string, lang?: string | null): ReadabilityStats {
   const words = text.split(/\s+/).filter(Boolean);
-  const sentences = Math.max(
-    1,
-    text.split(/[.!?]+/).filter((s) => s.trim().length > 0).length,
-  );
+  const sentences = countSentences(text);
   const primaryLang = lang?.trim().toLowerCase().split(/[-_]/)[0];
   const language: DetectedLanguage = primaryLang === "es" ? "es" : detectTextLanguage(text);
   const counter = language === "es" ? countSyllablesEs : countSyllables;
