@@ -113,3 +113,21 @@ describe("hreflang link parsing (#254)", () => {
     assert.match(present(result)?.detail ?? "", /^3 hreflang alternate\(s\)/);
   });
 });
+
+describe("hreflang <base href> (#215)", () => {
+  it("resolves a relative alternate against <base href> for the self-reference check", async (t) => {
+    // Page is /en/; the en alternate "en/" only points back at the page
+    // when resolved against <base href="/">. It still fails the
+    // Absolute URLs check, which judges the declared href as written.
+    const body = [
+      `<base href="/">`,
+      `<link rel="alternate" hreflang="x-default" href="${ORIGIN}/">`,
+      `<link rel="alternate" hreflang="en" href="en/">`,
+      `<link rel="alternate" hreflang="fr-FR" href="${ORIGIN}/fr/">`,
+    ].join("\n");
+    t.after(installFetchStub({ [pageUrl]: { status: 200, body } }));
+    const result = await runSeoCheck("hreflang", { url: pageUrl });
+    assert.equal(result.checks.find((c) => c.label === "Self-referencing alternate")?.status, "pass");
+    assert.equal(result.checks.find((c) => c.label === "Absolute URLs")?.status, "fail");
+  });
+});
