@@ -325,6 +325,37 @@ describe("collectImages — srcset and <picture>", () => {
     assert.equal(image.alt, "Lazy");
   });
 
+  it("entity-decodes attribute values like a browser (src, href, meta content)", () => {
+    const [image] = collectImages(
+      `<img src="/i.jpg?w=100&amp;h=50" alt="Fish &amp; Chips">`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(image.src, `${ORIGIN}/i.jpg?w=100&h=50`);
+    assert.equal(image.alt, "Fish & Chips");
+
+    const [link] = collectLinks(
+      `<a href="/search?a=1&amp;b=2">Search</a>`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(link.href, `${ORIGIN}/search?a=1&b=2`);
+
+    assert.equal(
+      extractMetaDescription(
+        `<meta name="description" content="Tom &amp; Jerry &quot;cartoon&quot; &#8212; classics">`,
+      ),
+      `Tom & Jerry "cartoon" — classics`,
+    );
+  });
+
+  it("decodes entities in a single pass, never double-decoding", () => {
+    const [image] = collectImages(
+      `<img src="/a.jpg?x=&amp;lt;" alt="a &amp;lt; b">`,
+      `${ORIGIN}/`,
+    );
+    assert.equal(image.src, `${ORIGIN}/a.jpg?x=&lt;`);
+    assert.equal(image.alt, "a &lt; b");
+  });
+
   it("keeps plain <img src> behaviour unchanged and in order", () => {
     const html = `<img src="/a.jpg" alt="A"><picture>
       <source srcset="/b.avif"><img src="/b.jpg" alt="B"></picture>

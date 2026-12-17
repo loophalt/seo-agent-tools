@@ -477,13 +477,39 @@ function visibleText(html: string): string {
   return stripTags(stripNonRenderedBlocks(html));
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+// Browsers entity-decode attribute values before using them, so
+// href="/search?a=1&amp;b=2" navigates to /search?a=1&b=2. Decode the
+// same way, in a single pass: "&amp;lt;" is the literal text "&lt;",
+// not "<", so already-decoded output is never rescanned.
+function decodeAttrEntities(value: string): string {
+  return value.replace(
+    /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z]+));/g,
+    (whole, dec: string | undefined, hex: string | undefined, name: string | undefined) => {
+      if (dec !== undefined || hex !== undefined) {
+        const code = parseInt(dec ?? hex!, dec !== undefined ? 10 : 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      }
+      return NAMED_ENTITIES[name!.toLowerCase()] ?? whole;
+    },
+  );
+}
+
 function attr(tag: string, name: string): string | null {
   // Exact attribute names only: require whitespace before the name so
   // data-src/data-alt/data-href are not read as src/alt/href (a hyphen is
   // a non-word character, so \b would match inside data-* names). Asking
   // for "data-src" itself still works — the full name follows whitespace.
   const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
-  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+  return m ? decodeAttrEntities(m[1] ?? m[2] ?? m[3] ?? "") : null;
 }
 
 function allTags(html: string, name: string): string[] {
