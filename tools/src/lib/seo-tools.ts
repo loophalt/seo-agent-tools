@@ -2955,6 +2955,21 @@ export function classifyKeywordIntent(keyword: string): KeywordIntent {
   return found[0].intent;
 }
 
+/**
+ * URL slug for a keyword, keeping Unicode letters/numbers (and combining
+ * marks, so Urdu/Arabic vowel marks survive) instead of stripping
+ * everything outside a-z0-9: "café menu" slugs to "café-menu", not
+ * "caf-menu", and a fully non-Latin keyword no longer slugs to "" (#250).
+ * NFC-normalized so it can be compared with a decoded URL path.
+ */
+export function keywordSlug(keyword: string): string {
+  return keyword
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 async function analyzeKeywordTraffic(keywordRaw: string, page: FetchResult | null, url: string): Promise<SeoToolResult> {
   const keyword = keywordRaw.trim();
   const kw = keyword.toLowerCase();
@@ -2962,7 +2977,7 @@ async function analyzeKeywordTraffic(keywordRaw: string, page: FetchResult | nul
   const words = keyword.split(/\s+/).filter(Boolean);
   const intent = classifyKeywordIntent(keyword);
   const signals = keywordIntentSignals(keyword);
-  const slug = kw.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const slug = keywordSlug(keyword);
   const checks: WCheck[] = [];
   checks.push(
     mk(
@@ -3010,8 +3025,16 @@ async function analyzeKeywordTraffic(keywordRaw: string, page: FetchResult | nul
     checks.push(mk("Keyword in title", hasKeyword(title, keyword) ? "pass" : "fail", hasKeyword(title, keyword) ? `The title contains “${keyword}”.` : `The title does not contain “${keyword}” — a page cannot rank for a phrase its title never names.`, 2));
     checks.push(mk("Keyword in H1", h1s.some((h) => hasKeyword(h, keyword)) ? "pass" : "fail", h1s.some((h) => hasKeyword(h, keyword)) ? "The H1 contains the keyword." : `No H1 contains “${keyword}” (H1s found: ${h1s.length}).`, 2));
     checks.push(mk("Keyword in meta description", hasKeyword(meta, keyword) ? "pass" : "warn", hasKeyword(meta, keyword) ? "The meta description names the keyword — the snippet reads as relevant to the query." : "The meta description never names the keyword — the snippet will read as off-topic for this query."));
-    const slugInUrl = slug !== "" && page.finalUrl.toLowerCase().includes(slug);
-    checks.push(mk("Keyword in URL", slugInUrl ? "pass" : "warn", slugInUrl ? `The page URL contains the keyword slug “${slug}”.` : `The page URL does not contain “${slug}” — a keyword-bearing slug is a small, durable ranking signal.`));
+    // Compare against the decoded URL: a non-ASCII slug travels
+    // percent-encoded, so the raw finalUrl never contains it literally.
+    let decodedUrl = page.finalUrl;
+    try {
+      decodedUrl = decodeURIComponent(page.finalUrl);
+    } catch {
+      // Malformed percent-escapes: compare against the URL as fetched.
+    }
+    const slugInUrl = slug !== "" && decodedUrl.normalize("NFC").toLowerCase().includes(slug);
+    checks.push(mk("Keyword in URL", slugInUrl ? "pass" : "warn", slugInUrl ? `The page URL contains the keyword slug “${slug}”.` : slug === "" ? `“${keyword}” has no letters or numbers to build a URL slug from, so the URL cannot contain it — use a keyword phrase with actual words.` : `The page URL does not contain “${slug}” — a keyword-bearing slug is a small, durable ranking signal.`));
     checks.push(mk("Keyword in H2s", h2s.some((h) => hasKeyword(h, keyword)) ? "pass" : "warn", h2s.some((h) => hasKeyword(h, keyword)) ? "At least one H2 contains the keyword." : "No H2 mentions the keyword — weave it into 2–3 section headings naturally."));
     checks.push(mk("Keyword in first 100 words", hasKeyword(first100, keyword) ? "pass" : "warn", hasKeyword(first100, keyword) ? "The keyword appears in the first 100 words — readers and crawlers meet it immediately." : "The keyword never appears in the first 100 words — open with the topic instead of burying it."));
     checks.push(

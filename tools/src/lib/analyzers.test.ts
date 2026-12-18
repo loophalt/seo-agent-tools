@@ -1405,6 +1405,33 @@ audit tips and a seo audit checklist.</p></body></html>`;
   });
 });
 
+describe("keyword-traffic slug: non-ASCII keywords (#250)", () => {
+  const HTML = `<!doctype html><html><head><title>Café menu</title></head>
+<body><h1>Café menu</h1><p>Our café menu.</p></body></html>`;
+
+  it("keeps accented letters: café menu matches its percent-encoded URL", async () => {
+    const page = makeFetchResult(HTML, { finalUrl: `${ORIGIN}/caf%C3%A9-menu` });
+    const result = await runAnalyzer("keyword-traffic", page, { keyword: "café menu", url: `${ORIGIN}/caf%C3%A9-menu` });
+    assert.equal(checkStatus(result, "Keyword in URL"), "pass");
+  });
+
+  it("a fully non-Latin keyword slugs instead of producing an empty slug", async () => {
+    const slug = "اردو-کھانا";
+    const page = makeFetchResult(HTML, { finalUrl: `${ORIGIN}/${encodeURIComponent(slug)}` });
+    const result = await runAnalyzer("keyword-traffic", page, { keyword: "اردو کھانا", url: page.finalUrl });
+    assert.equal(checkStatus(result, "Keyword in URL"), "pass");
+  });
+
+  it("a keyword with no letters or numbers warns with an explanation, not an empty slug", async () => {
+    const page = makeFetchResult(HTML, { finalUrl: `${ORIGIN}/menu` });
+    const result = await runAnalyzer("keyword-traffic", page, { keyword: "!!!", url: `${ORIGIN}/menu` });
+    assert.equal(checkStatus(result, "Keyword in URL"), "warn");
+    const detail = result.checks.find((c) => c.label === "Keyword in URL")?.detail ?? "";
+    assert.match(detail, /no letters or numbers/);
+    assert.doesNotMatch(detail, /“”/);
+  });
+});
+
 describe("technical analyzer: non-rendered markup", () => {
   it("does not read the title, meta description or canonical from <template>, <svg> or comments", async (t) => {
     const page =
