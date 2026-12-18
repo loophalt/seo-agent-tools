@@ -3,7 +3,7 @@ import SeoToolPage from "@/components/SeoToolPage";
 export const metadata = {
   title: "Hreflang Checker — Free Multilingual Hreflang Validator",
   description:
-    "Free hreflang checker: enter any site URL to audit its hreflang annotations — x-default, language-code validity, duplicates, self-reference and absolute URLs, from HTML link tags or the HTTP Link header.",
+    "Free hreflang checker: enter any site URL to audit its hreflang annotations — x-default, language-code validity, duplicates, self-reference, absolute URLs and reciprocal return tags, from HTML link tags or the HTTP Link header.",
   keywords: ["hreflang checker", "hreflang validator", "hreflang test", "multilingual seo checker", "x-default checker"],
   alternates: { canonical: "https://frinjo.me/hreflang-checker" },
   openGraph: {
@@ -26,13 +26,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ u
         tool: "hreflang",
         tagline: "The right version for every market — or the wrong page ranking everywhere",
         intro:
-          "If your site serves more than one language or region, hreflang annotations tell Google which version belongs to which audience. This checker reads your <link rel=\"alternate\" hreflang> tags (and the HTTP Link header), then verifies the set: an x-default fallback, valid language codes, no duplicates, a self-referencing entry, and fully qualified URLs. A single-language site with no annotations gets a warning, not a failure — no hreflang is the correct state for it.",
+          "If your site serves more than one language or region, hreflang annotations tell Google which version belongs to which audience. This checker reads your <link rel=\"alternate\" hreflang> tags (and the HTTP Link header), then verifies the set: an x-default fallback, valid language codes, no duplicates, a self-referencing entry, fully qualified URLs, and — by fetching each alternate — a reciprocal return tag back to your page. A single-language site with no annotations gets a warning, not a failure — no hreflang is the correct state for it.",
         checksTitle: "What does the Hreflang Checker test?",
-        checksSub: "Presence, validity and reciprocity — the six checks Google needs to trust the set.",
+        checksSub: "Presence, validity and reciprocity — the seven checks Google needs to trust the set.",
         cards: [
           { title: "Annotations present & x-default", desc: "Reads hreflang alternates from HTML link tags and the HTTP Link header. A missing x-default warns: visitors whose language matches nothing get an arbitrary version." },
           { title: "Valid codes, no duplicates", desc: "Every value must be a valid ISO 639-1 code with an optional region (en, en-US) or x-default. Invalid codes fail — Google ignores annotations it cannot parse — and a language declared twice fails too." },
-          { title: "Self-referencing, absolute URLs", desc: "The page must list its own URL among the alternates, and every href must be fully qualified. Relative URLs or a missing self-reference fail: Google discards sets that are not self-referencing and reciprocal." },
+          { title: "Self-referencing, absolute, reciprocal", desc: "The page must list its own URL among the alternates, every href must be fully qualified, and each alternate is fetched to confirm it declares a return hreflang back to your page. A one-way set fails: Google discards sets that are not self-referencing and reciprocal." },
         ],
         faqs: [
           ["My site is single-language — do I need hreflang?", "No. A page with no annotations gets a warning, not a failure — no hreflang is the correct state for a single-language site. The warnings only matter once you serve more than one language or region."],

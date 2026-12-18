@@ -4206,10 +4206,15 @@ async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<S
 // absent while Lighthouse and SEOnaut both audit it. Multilingual
 // sites live or die by these annotations; a single-language site
 // legitimately has none, so absence is a warn, not a fail.
-async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolResult> {
-  const html = page.body;
-  const checks: WCheck[] = [];
-  const entries: { lang: string; href: string }[] = [];
+
+interface HreflangEntry {
+  lang: string;
+  href: string;
+}
+
+/** Hreflang alternates declared by a page, from HTML link tags and the Link header. */
+function hreflangEntries(html: string, linkHeader: string): HreflangEntry[] {
+  const entries: HreflangEntry[] = [];
   // Rendered link tags only, read with attr(): a raw-HTML regex counted a
   // commented-out or <template> hreflang set, read data-hreflang/data-href
   // as hreflang/href, and missed valid unquoted values (#254).
@@ -4220,7 +4225,6 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
     if (lang && href) entries.push({ lang: lang.toLowerCase(), href });
   }
   // HTTP Link header can carry the same annotations.
-  const linkHeader = page.headers.get("link") ?? "";
   // Commas inside URI references or quoted parameter values are not separators.
   for (const m of linkHeader.matchAll(/<([^>]+)>((?:[^",]|"(?:[^"\\]|\\.)*")*)/g)) {
     const params = new Map<string, string>();
@@ -4233,6 +4237,32 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
       entries.push({ lang: lang.toLowerCase(), href: m[1] });
     }
   }
+  return entries;
+}
+
+/** An alternate href resolved against its page, or null when it is not http(s). */
+function resolveHreflangUrl(href: string, base: string): URL | null {
+  try {
+    const u = new URL(href, base);
+    return u.protocol === "http:" || u.protocol === "https:" ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+/** URL identity for hreflang matching: no fragment, no trailing slash. */
+function hreflangUrlKey(u: URL): string {
+  const copy = new URL(u.toString());
+  copy.hash = "";
+  return copy.toString().replace(/\/$/, "");
+}
+
+async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolResult> {
+  const checks: WCheck[] = [];
+  const linkHeader = page.headers.get("link") ?? "";
+  const entries = hreflangEntries(page.body, linkHeader);
+  // Reciprocity verdict per alternate URL, filled in below for the items list.
+  const reciprocalByUrl = new Map<string, boolean>();
   checks.push(
     mk(
       "Hreflang annotations present",
@@ -4273,8 +4303,12 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
         dupes.length === 0 ? "Each language/region is declared exactly once." : `Duplicate hreflang value(s): ${[...new Set(dupes)].join(", ")} — two URLs claim the same language, so Google may ignore both.`,
       ),
     );
-    const selfNorm = page.finalUrl.replace(/\/$/, "");
-    const selfRef = entries.some((e) => e.href.replace(/\/$/, "") === selfNorm);
+    const selfNorm = hreflangUrlKey(new URL(page.finalUrl));
+    const entryKey = (e: HreflangEntry) => {
+      const resolved = resolveHreflangUrl(e.href, page.finalUrl);
+      return resolved ? hreflangUrlKey(resolved) : null;
+    };
+    const selfRef = entries.some((e) => entryKey(e) === selfNorm);
     checks.push(
       mk(
         "Self-referencing alternate",
@@ -4291,6 +4325,56 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
         relative.length === 0 ? "Every alternate URL is absolute." : `${relative.length} alternate(s) use relative URLs — hreflang hrefs must be fully qualified.`,
       ),
     );
+    // Reciprocity (#255): the checks above read only this page, so a
+    // one-way set — the most common hreflang failure — passed them all.
+    // Fetch each alternate (unique URLs, capped like the other spot
+    // checks) and verify it declares a return hreflang to this page,
+    // under this page's own language when the set names one.
+    const selfLangs = new Set(
+      entries.filter((e) => e.lang !== "x-default" && entryKey(e) === selfNorm).map((e) => e.lang),
+    );
+    const alternates: { lang: string; href: string; key: string }[] = [];
+    const seenUrls = new Set<string>();
+    for (const e of entries) {
+      const resolved = resolveHreflangUrl(e.href, page.finalUrl);
+      if (!resolved) continue;
+      const key = hreflangUrlKey(resolved);
+      if (key === selfNorm || seenUrls.has(key)) continue;
+      seenUrls.add(key);
+      alternates.push({ lang: e.lang, href: resolved.toString(), key });
+    }
+    const sampled = alternates.slice(0, 10);
+    const verdicts = await Promise.all(
+      sampled.map(async (alt) => {
+        const res = await fetchSafeOrNull(alt.href, 512 * 1024);
+        if (!res) return { ...alt, ok: false, reason: "unreachable" };
+        if (res.status >= 400) return { ...alt, ok: false, reason: `HTTP ${res.status}` };
+        const back = hreflangEntries(res.body, res.headers.get("link") ?? "");
+        const ok = back.some((b) => {
+          const resolved = resolveHreflangUrl(b.href, res.finalUrl);
+          return (
+            resolved !== null &&
+            hreflangUrlKey(resolved) === selfNorm &&
+            (selfLangs.size === 0 || selfLangs.has(b.lang))
+          );
+        });
+        return { ...alt, ok, reason: ok ? "" : "no return hreflang to this page" };
+      }),
+    );
+    for (const v of verdicts) reciprocalByUrl.set(v.key, v.ok);
+    const nonReciprocal = verdicts.filter((v) => !v.ok);
+    checks.push(
+      mk(
+        "Reciprocal return tags",
+        nonReciprocal.length === 0 ? "pass" : "fail",
+        sampled.length === 0
+          ? "No other alternate URLs to verify — the set lists only this page."
+          : nonReciprocal.length === 0
+            ? `Every checked alternate (${sampled.length}${alternates.length > sampled.length ? ` of ${alternates.length}, capped at 10` : ""}) declares a return hreflang to this page.`
+            : `${nonReciprocal.length} of ${sampled.length} checked alternate(s) do not link back, so Google discards the set: ${nonReciprocal.map((v) => `${v.lang} ${v.href} (${v.reason})`).join("; ")}.`,
+        2,
+      ),
+    );
   }
   return finish(
     "hreflang",
@@ -4300,7 +4384,26 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
     entries.length > 0
       ? `${entries.length} hreflang alternate(s) across ${new Set(entries.map((e) => e.lang)).size} language value(s).`
       : "No hreflang annotations on this page.",
-    { items: entries.map((e) => ({ label: e.lang, value: e.href, status: "pass" as const })) },
+    {
+      items: entries.map((e) => {
+        const resolved = resolveHreflangUrl(e.href, page.finalUrl);
+        const key = resolved ? hreflangUrlKey(resolved) : null;
+        const reciprocal = key ? reciprocalByUrl.get(key) : undefined;
+        return {
+          label: e.lang,
+          value: e.href,
+          // Checked alternates carry their verdict; the self entry needs
+          // none, and anything past the fetch cap is unverified, not passing.
+          status: (reciprocal !== undefined
+            ? reciprocal
+              ? "pass"
+              : "fail"
+            : key === hreflangUrlKey(new URL(page.finalUrl))
+              ? "pass"
+              : "warn") as SeoCheckStatus,
+        };
+      }),
+    },
   );
 }
 
