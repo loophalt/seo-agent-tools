@@ -610,6 +610,29 @@ describe("on-page analyzer", () => {
     for (const check of result.checks) assert.equal(check.status, "pass");
   });
 
+  it("treats alt=\"\" as decorative, not missing alt text", async (t) => {
+    const body = `<h1>Page</h1>
+      <img src="/divider.webp" alt="">
+      <img src="/spacer.webp" alt="  ">
+      <img src="/team.webp" alt="The team in the office">`;
+    t.after(installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body } })));
+    const result = await runSeoCheck("onpage", { url: `${ORIGIN}/` });
+    const alt = result.checks.find((c) => c.label === "Image alt text");
+    assert.equal(alt?.status, "pass");
+    assert.match(alt?.detail ?? "", /3 images, 0 missing alt text\./);
+  });
+
+  it("still counts images with no alt attribute as missing", async (t) => {
+    const body = `<h1>Page</h1>
+      <img src="/divider.webp" alt="">
+      <img src="/team.webp">`;
+    t.after(installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body } })));
+    const result = await runSeoCheck("onpage", { url: `${ORIGIN}/` });
+    const alt = result.checks.find((c) => c.label === "Image alt text");
+    assert.equal(alt?.status, "warn");
+    assert.match(alt?.detail ?? "", /2 images, 1 missing alt text\./);
+  });
+
   it("scores 14 for a thin page with no structure", async (t) => {
     const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: BAD_HTML } }));
     t.after(restore);
