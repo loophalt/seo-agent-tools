@@ -107,6 +107,26 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(botview.discover_sitemaps("https://example.com"),
                          ["https://example.com/sitemap.xml"])
 
+    def test_discover_sitemaps_subpath_url_uses_origin(self):
+        # #256: robots.txt and the default sitemap are origin
+        # files, even when a subpath URL is passed.
+        self.stub({"https://example.com/robots.txt": (404, "")})
+        self.assertEqual(
+            botview.discover_sitemaps("https://example.com/blog"),
+            ["https://example.com/sitemap.xml"])
+
+    def test_overview_subpath_url_uses_root_sitemap(self):
+        self.stub({
+            "https://example.com/robots.txt": (404, ""),
+            "https://example.com/sitemap.xml": (200, SITEMAP),
+            "https://example.com/good": (200, GOOD_PAGE),
+            "https://example.com/bare": (200, BARE_PAGE),
+            "https://example.com/gone": (404, ""),
+        })
+        r = botview.overview("https://example.com/blog")
+        self.assertEqual(r["site"], "https://example.com")
+        self.assertEqual(r["pages_checked"], 3)
+
     def test_collect_follows_sitemap_index(self):
         self.stub({
             "https://example.com/robots.txt": (404, ""),

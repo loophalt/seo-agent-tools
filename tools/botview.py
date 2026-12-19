@@ -459,8 +459,25 @@ def _with_scheme(base):
     return "https://" + base
 
 
+def _origin(base):
+    """The site root (scheme://host[:port]) for `base`.
+
+    audit/generate/overview are site-level: llms.txt, robots.txt and
+    sitemap.xml live at the origin, so a subpath URL such as
+    https://example.com/blog must probe https://example.com/llms.txt,
+    not https://example.com/blog/llms.txt (#256). The path, query
+    and fragment are dropped; view() keeps the given page.
+    """
+    parts = urlparse(_with_scheme(base.strip()))
+    if parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return _with_scheme(base).rstrip("/")
+
+
 def audit(base):
-    base = _with_scheme(base.rstrip("/"))
+    # Site-level audit: homepage and root files come from the
+    # origin, even when a subpath URL was passed (#256).
+    base = _origin(base)
     checks = []  # (name, ok, detail, points, max_points)
 
     def add(name, ok, detail, pts, maxp=None):
@@ -586,7 +603,7 @@ def view(base):
 
 def generate(base):
     """Build an llms.txt draft from the site's sitemap."""
-    base = _with_scheme(base).rstrip("/")
+    base = _origin(base)
     # collect_sitemap_urls() follows sitemap indexes (breadth-first,
     # deduplicated) instead of regexing <loc> out of /sitemap.xml — an
     # index's <loc> entries are child sitemap files, not pages (#69).
@@ -617,7 +634,9 @@ def discover_sitemaps(base):
     """Sitemap URLs for a site: robots.txt `Sitemap:` lines first, then
     the conventional /sitemap.xml fallback. Relative entries are resolved
     against the site base."""
-    base = base.rstrip("/")
+    # robots.txt and the conventional sitemap live at the origin,
+    # not under a passed subpath (#256).
+    base = _origin(base)
     found = []
     _, robots = fetch(base + "/robots.txt")
     if robots:
@@ -745,7 +764,7 @@ def check_page(url):
 def overview(base, max_urls=MAX_OVERVIEW_URLS):
     """Crawl a sample of the site's sitemap URLs and aggregate a
     site-wide Health Score plus the top recurring issues."""
-    base = _with_scheme(base).rstrip("/")
+    base = _origin(base)
     all_urls = collect_sitemap_urls(base)
     if not all_urls:
         return {"site": base, "error": "no sitemap found — cannot run "

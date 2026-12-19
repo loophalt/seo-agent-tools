@@ -469,6 +469,16 @@ class AuditTest(unittest.TestCase):
         self.assertTrue(all(c["ok"] for c in r["checks"]))
         self.assertEqual(r["schema"], ["Article"])
 
+    def test_subpath_url_audits_the_site_root(self):
+        # #256: auditing https://example.com/blog must probe the
+        # root llms.txt/robots.txt/sitemap.xml (and homepage), not
+        # /blog/llms.txt etc. The stub only serves root URLs, so a
+        # subpath probe would 404 and lose points.
+        self.stub(_audit_fixture())
+        r = botview.audit("https://example.com/blog")
+        self.assertEqual(r["site"], "https://example.com")
+        self.assertEqual(r["score"], 100)
+
     def test_missing_llms_txt_loses_22_points(self):
         self.stub(_audit_fixture(llms=(404, ""), llms_full=(404, "")))
         r = botview.audit("https://example.com")
@@ -576,6 +586,20 @@ class GenerateTest(unittest.TestCase):
         self.assertIn("- [https://example.com/about](https://example.com/about)", out)
         self.assertNotIn("pages.xml", out)
         self.assertNotIn("posts.xml", out)
+
+    def test_generate_subpath_url_uses_root_sitemap(self):
+        # #256: generate() from a subpath discovers the sitemap at
+        # the origin, not under /blog/.
+        self.stub({
+            "https://example.com/": (200, PERFECT_PAGE),
+            "https://example.com/robots.txt": (404, ""),
+            "https://example.com/sitemap.xml": (200, SITEMAP),
+        })
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            botview.generate("https://example.com/blog/post")
+        self.assertIn("- [https://example.com/about](https://example.com/about)",
+                      buf.getvalue())
 
     def test_generate_plain_urlset_unchanged(self):
         self.stub({
