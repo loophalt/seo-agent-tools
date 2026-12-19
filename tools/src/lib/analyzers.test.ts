@@ -440,6 +440,29 @@ describe("sitemap analyzer", () => {
     assert.match(result.summary, /2 URLs/);
   });
 
+  it("does not count <image:loc>/<video:loc> media URLs as pages (#234)", async (t) => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url><loc>${ORIGIN}/</loc><lastmod>2026-11-01</lastmod>
+    <image:image><image:loc>${ORIGIN}/hero.jpg</image:loc></image:image>
+    <video:video><video:loc>${ORIGIN}/intro.mp4</video:loc></video:video>
+  </url>
+  <url><loc>${ORIGIN}/about</loc><lastmod>2026-11-02</lastmod>
+    <image:image><image:loc>${ORIGIN}/team.jpg</image:loc></image:image>
+  </url>
+</urlset>`;
+    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/sitemap.xml`]: { status: 200, body: xml } }));
+    t.after(restore);
+    const result = await runSeoCheck("sitemap", { url: `${ORIGIN}/` });
+    assert.equal(result.score, 100);
+    assert.equal(checkStatus(result, "URL count"), "pass");
+    assert.match(result.summary, /2 URLs/);
+    assert.equal(result.items?.length, 2);
+    assert.ok((result.items ?? []).every((i) => !/\.(jpg|mp4)$/.test(i.label)));
+  });
+
   it("scores 100 for a sitemap with CDATA-wrapped locs", async (t) => {
     const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/sitemap.xml`]: { status: 200, body: SITEMAP_CDATA_XML } }));
     t.after(restore);

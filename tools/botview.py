@@ -646,11 +646,36 @@ def parse_sitemap(text):
     # Allow an optional namespace prefix (<sm:loc>) and CDATA-wrapped
     # values; unescape XML entities (&amp; -> &) in plain values.
     # CDATA content is literal, so it is not unescaped.
+    # Only an unprefixed <loc>, or one whose prefix is bound to the
+    # sitemap namespace, is a page/child URL (#234): image/video/news
+    # extensions nest <image:loc>/<video:loc> media URLs inside each
+    # <url>, and counting those inflated the URL count and sampled
+    # media files as if they were pages.
+    declared_prefixes = {}
+    for prefix, dq, sq in re.findall(
+            r'xmlns:([\w.-]+)\s*=\s*(?:"([^"]*)"|' + "'([^']*)')", text):
+        declared_prefixes[prefix] = (dq or sq).rstrip("/")
+    # Known sitemap-extension prefixes are never page URLs, even when
+    # a sloppy sitemap uses them without declaring the namespace; an
+    # undeclared non-extension prefix (<sm:loc> with no xmlns:sm) is
+    # still read leniently, as before.
+    extension_prefixes = {"image", "video", "news", "xhtml", "mobile",
+                          "pagemap"}
     locs = []
-    for cdata, plain in re.findall(
-            r"<(?:[\w.-]+:)?loc(?:\s[^>]*)?>"
+    for open_prefix, cdata, plain, close_prefix in re.findall(
+            r"<(?:([\w.-]+):)?loc(?:\s[^>]*)?>"
             r"(?:<!\[CDATA\[(.*?)\]\]>|([^<]+))"
-            r"</(?:[\w.-]+:)?loc>", text, re.DOTALL):
+            r"</(?:([\w.-]+):)?loc>", text, re.DOTALL):
+        if open_prefix != close_prefix:
+            continue
+        if open_prefix:
+            if open_prefix.lower() in extension_prefixes:
+                continue
+            uri = declared_prefixes.get(open_prefix)
+            if uri is not None and uri not in (
+                    "http://www.sitemaps.org/schemas/sitemap/0.9",
+                    "https://www.sitemaps.org/schemas/sitemap/0.9"):
+                continue
         url = cdata.strip() if cdata else html.unescape(plain.strip())
         if url:
             locs.append(url)

@@ -1637,11 +1637,34 @@ function extractLocs(xml: string): string[] {
   // URL was sampled literally (with "&amp;" in it) and reported dead.
   // CDATA content is literal, so it is not entity-decoded; plain
   // values are. Mirrors the BotView parse_sitemap() fix (issue #149).
+  //
+  // Only an unprefixed <loc>, or one whose prefix is bound to the
+  // sitemap namespace, is a page/child URL (#234): image/video/news
+  // sitemap extensions nest <image:loc>/<video:loc> media URLs inside
+  // each <url>, and counting those inflated the URL count and sampled
+  // media files as if they were pages.
+  const declaredPrefixes = new Map<string, string>();
+  for (const m of xml.matchAll(
+    /xmlns:([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+  )) {
+    declaredPrefixes.set(m[1], (m[2] ?? m[3] ?? "").replace(/\/$/, ""));
+  }
+  // Known sitemap-extension prefixes are never page URLs, even when a
+  // sloppy sitemap uses them without declaring the namespace; an
+  // undeclared non-extension prefix (<sm:loc> with no xmlns:sm) is
+  // still read leniently, as before.
+  const extensionPrefixes = new Set(["image", "video", "news", "xhtml", "mobile", "pagemap"]);
   const out: string[] = [];
   for (const m of xml.matchAll(
-    /<(?:[\w.-]+:)?loc(?:\s(?:[^>"']+|"[^"]*"|'[^']*')*)?>(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))<\/(?:[\w.-]+:)?loc>/gi,
+    /<(?:([\w.-]+):)?loc(?:\s(?:[^>"']+|"[^"]*"|'[^']*')*)?>(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*))<\/(?:([\w.-]+):)?loc>/gi,
   )) {
-    const url = (m[1] ?? decodeHtmlEntities(m[2] ?? "")).trim();
+    if ((m[1] ?? "") !== (m[4] ?? "")) continue;
+    if (m[1]) {
+      const uri = declaredPrefixes.get(m[1]);
+      if (extensionPrefixes.has(m[1].toLowerCase())) continue;
+      if (uri !== undefined && uri !== "http://www.sitemaps.org/schemas/sitemap/0.9" && uri !== "https://www.sitemaps.org/schemas/sitemap/0.9") continue;
+    }
+    const url = (m[2] ?? decodeHtmlEntities(m[3] ?? "")).trim();
     if (url) out.push(url);
   }
   return out;

@@ -54,6 +54,19 @@ PREFIXED_CDATA_SITEMAP = """<urlset xmlns:sm="http://www.sitemaps.org/schemas/si
 <sm:url><sm:loc>https://example.com/a?x=1&amp;y=2</sm:loc></sm:url>
 <url><loc><![CDATA[https://example.com/b]]></loc></url></urlset>"""
 
+IMAGE_VIDEO_SITEMAP = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url><loc>https://example.com/</loc>
+    <image:image><image:loc>https://example.com/hero.jpg</image:loc></image:image>
+    <video:video><video:loc>https://example.com/intro.mp4</video:loc></video:video>
+  </url>
+  <url><loc>https://example.com/about</loc>
+    <image:image><image:loc>https://example.com/team.jpg</image:loc></image:image>
+  </url>
+</urlset>"""
+
 SITEMAP_INDEX = """<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <sitemap><loc>https://example.com/posts.xml</loc></sitemap>
   <sitemap><loc>https://example.com/pages.xml</loc></sitemap>
@@ -497,6 +510,19 @@ class AuditTest(unittest.TestCase):
 
     def test_sitemap_with_prefixed_and_cdata_locs_is_counted(self):
         self.stub(_audit_fixture(sitemap=(200, PREFIXED_CDATA_SITEMAP)))
+        r = botview.audit("https://example.com")
+        by_name = {c["check"]: c for c in r["checks"]}
+        self.assertTrue(by_name["Sitemap present"]["ok"])
+        self.assertEqual(by_name["Sitemap present"]["detail"], "2 URLs")
+
+    def test_image_video_locs_are_not_counted_as_pages(self):
+        # <image:loc>/<video:loc> are media URLs nested in each <url>,
+        # not pages (#234): 2 pages, not 5 URLs.
+        pages, children = botview.parse_sitemap(IMAGE_VIDEO_SITEMAP)
+        self.assertEqual(pages, ["https://example.com/",
+                                 "https://example.com/about"])
+        self.assertEqual(children, [])
+        self.stub(_audit_fixture(sitemap=(200, IMAGE_VIDEO_SITEMAP)))
         r = botview.audit("https://example.com")
         by_name = {c["check"]: c for c in r["checks"]}
         self.assertTrue(by_name["Sitemap present"]["ok"])
