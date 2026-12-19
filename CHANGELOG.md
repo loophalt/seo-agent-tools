@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- README and CONTRIBUTING test counts corrected to 386, matching a fresh
+  `npm test` run in `tools/` (fixes #168) (2026-12-19).
 - The Local SEO check now reads `openingHours` / `openingHoursSpecification`
   and `aggregateRating` from the parsed JSON-LD instead of regexing the raw
   HTML for the property name: a mention inside an HTML comment, a script
