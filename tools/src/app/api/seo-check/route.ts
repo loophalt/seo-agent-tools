@@ -1,25 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runSeoCheck, SEO_TOOL_IDS, type SeoToolId } from "@/lib/seo-tools";
+import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Simple in-memory throttle: max 30 checks per IP per minute (per instance).
-const hits = new Map<string, number[]>();
-const WINDOW_MS = 60_000;
-const MAX_HITS = 30;
-
-function throttled(ip: string): boolean {
-  const now = Date.now();
-  const list = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  list.push(now);
-  hits.set(ip, list);
-  return list.length > MAX_HITS;
-}
+// Simple in-memory throttle: max 30 checks per client IP per minute (per
+// instance). The key comes from clientIp(), which never trusts a raw
+// client-supplied X-Forwarded-For (see lib/rate-limit.ts, issue #258), and
+// the limiter evicts expired keys so its map stays bounded.
+const limiter = createRateLimiter({ windowMs: 60_000, maxHits: 30 });
 
 export async function GET(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (throttled(ip)) {
+  if (limiter.check(clientIp(req.headers))) {
     return NextResponse.json(
       { error: "Too many checks from this network — please wait a minute and try again." },
       { status: 429 },
