@@ -7,12 +7,23 @@
  * Every analyzer fetches the target page server-side and runs real checks
  * on the returned HTML / headers. Fetches are SSRF-guarded: only http and
  * https, and localhost / private / reserved hosts are rejected both as
- * literal hostnames and after DNS resolution, on every redirect hop.
+ * literal hostnames and after DNS resolution, on every redirect hop. The
+ * connection itself is pinned to an address from that same resolution
+ * (see fetchSafe), so a hostile DNS server cannot answer public for the
+ * check and private for the connect (DNS rebinding, #217).
  */
 
 import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import net from "node:net";
-import { constants as zlibConstants, createGunzip } from "node:zlib";
+import tls from "node:tls";
+import {
+  constants as zlibConstants,
+  createBrotliDecompress,
+  createGunzip,
+  createInflate,
+} from "node:zlib";
 
 export type SeoToolId =
   | "technical"
@@ -217,13 +228,44 @@ export function isPrivateIp(ip: string): boolean {
   return true; // not a parseable IP — treat as unsafe when used as an IP
 }
 
-/** Returns an error message when the URL must not be fetched, else null. */
-export async function assertSafeUrl(u: URL): Promise<string | null> {
+/** One DNS answer that passed the SSRF guard; fetchSafe connects only to these. */
+export interface ValidatedAddress {
+  address: string;
+  family: number;
+}
+
+export interface SafeUrlResolution {
+  /** Why the URL must not be fetched, or null when it may be. */
+  error: string | null;
+  /**
+   * The validated addresses the connection may use, in resolver order.
+   * Empty when `error` is set, and also when DNS resolution itself failed:
+   * that is not a safety verdict (assertSafeUrl stays null, as before), but
+   * with no validated address there is nothing safe to connect to, so the
+   * real transport refuses rather than resolving a second time (#217).
+   */
+  addresses: ValidatedAddress[];
+}
+
+/**
+ * Resolve a URL's host once and validate every answer. fetchSafe pins the
+ * connection to one of the returned addresses instead of letting the HTTP
+ * stack resolve the hostname again, which is what closed the check/use
+ * (DNS-rebinding) gap in #217: the address that was checked is the
+ * address that is connected to, on the first request and on every
+ * redirect hop (each hop is resolved and pinned separately).
+ */
+export async function resolveSafeUrl(u: URL): Promise<SafeUrlResolution> {
   if (u.protocol !== "http:" && u.protocol !== "https:") {
-    return "Only http:// and https:// URLs can be checked.";
+    return { error: "Only http:// and https:// URLs can be checked.", addresses: [] };
+  }
+  if (u.username || u.password) {
+    // fetch() refused credential URLs outright; the pinned transport must
+    // not silently drop (or worse, send) them either.
+    return { error: "URLs with a username or password can't be checked.", addresses: [] };
   }
   const host = u.hostname.toLowerCase();
-  if (!host) return "That URL has no host name.";
+  if (!host) return { error: "That URL has no host name.", addresses: [] };
   if (
     host === "localhost" ||
     host.endsWith(".localhost") ||
@@ -233,33 +275,73 @@ export async function assertSafeUrl(u: URL): Promise<string | null> {
     host.endsWith(".lan") ||
     host.endsWith(".intranet")
   ) {
-    return "Local and internal addresses can't be checked — enter a public website URL.";
+    return {
+      error: "Local and internal addresses can't be checked — enter a public website URL.",
+      addresses: [],
+    };
   }
   const bare = host.replace(/^\[|\]$/g, "");
   if (net.isIP(bare)) {
     if (isPrivateIp(bare)) {
-      return "Private, loopback and reserved IP addresses can't be checked.";
+      return {
+        error: "Private, loopback and reserved IP addresses can't be checked.",
+        addresses: [],
+      };
     }
-    return null;
+    return { error: null, addresses: [{ address: bare, family: net.isIP(bare) }] };
   }
-  // Resolve and reject hostnames that point at private addresses.
+  // Resolve and reject hostnames that point at private addresses. ANY
+  // private answer rejects the whole name: pinning must never be able to
+  // pick the private record out of a mixed answer.
   try {
     const records = await lookup(host, { all: true, verbatim: true });
+    const addresses: ValidatedAddress[] = [];
     for (const r of records) {
       // 198.18.0.0/15 is the benchmarking range (RFC 2544): never a real
       // internal target, but fake-IP proxies map every public host into it.
       // Ignore it in DNS results only — a literal 198.18 IP stays blocked
       // by the isIP branch above, and all true private ranges still block.
-      const benchmark =
-        net.isIPv4(r.address) && (r.address.startsWith("198.18.") || r.address.startsWith("198.19."));
+      // A benchmarking answer is still pinnable: it is the proxy's fake IP
+      // for this host, i.e. exactly where a plain fetch would have gone.
+      const benchmark = isBenchmarkAddress(r.address);
       if (isPrivateIp(r.address) && !benchmark) {
-        return "That host resolves to a private IP address, so it can't be checked.";
+        return {
+          error: "That host resolves to a private IP address, so it can't be checked.",
+          addresses: [],
+        };
+      }
+      if (!addresses.some((a) => a.address === r.address)) {
+        addresses.push({ address: r.address, family: r.family });
       }
     }
+    return { error: null, addresses };
   } catch {
-    // DNS failure will surface as a fetch error below.
+    // DNS failure: no safety verdict, but also no validated address to
+    // pin to — fetchSafe turns that into its usual unreachable error.
+    return { error: null, addresses: [] };
   }
-  return null;
+}
+
+/** Returns an error message when the URL must not be fetched, else null. */
+export async function assertSafeUrl(u: URL): Promise<string | null> {
+  return (await resolveSafeUrl(u)).error;
+}
+
+/**
+ * A dns.lookup replacement that always answers with the one validated
+ * address, whatever hostname it is asked about. Handed to node:http/https
+ * as the request's `lookup`, it is what pins the socket to the checked
+ * address while the request still carries the real hostname for the Host
+ * header and TLS SNI / certificate validation (#217).
+ */
+export function createPinnedLookup(pinned: ValidatedAddress): net.LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options && options.all) {
+      callback(null, [{ address: pinned.address, family: pinned.family }]);
+    } else {
+      callback(null, pinned.address, pinned.family);
+    }
+  };
 }
 
 export class SeoFetchError extends Error {}
@@ -384,12 +466,375 @@ export function decodeBodyBytes(bytes: Uint8Array, contentType?: string | null):
   return new TextDecoder("utf-8").decode(bytes);
 }
 
+/** One hop's response, whichever transport produced it. */
+export interface PinnedResponse {
+  status: number;
+  headers: Headers;
+  /** Decoded body bytes (Content-Encoding already undone), or null. */
+  body: AsyncIterable<Uint8Array> | null;
+  /** Stop reading and release the socket; safe to call more than once. */
+  cancel: () => Promise<void>;
+}
+
 /**
- * Fetch with manual redirect following; every hop is SSRF-checked.
+ * Test seam (fixtures.ts): when set, fetchSafe hands each hop to this
+ * fetch-shaped stub instead of the pinned transport, because the test
+ * suite serves canned pages for example.com and a real local server is
+ * exactly what the SSRF guard blocks. Production code never sets it —
+ * leaving it set would bypass address pinning, so the stub installer is
+ * responsible for clearing it again.
+ */
+export type FetchTransport = (
+  url: string,
+  init: { headers: Record<string, string>; redirect: "manual" },
+) => Promise<Response>;
+
+let fetchTransportOverride: FetchTransport | null = null;
+
+export function setFetchTransportForTests(transport: FetchTransport | null): void {
+  fetchTransportOverride = transport;
+}
+
+/** Wrap a fetch() Response (the test stub's) as a PinnedResponse. */
+function wrapFetchResponse(res: Response): PinnedResponse {
+  const reader = res.body?.getReader();
+  return {
+    status: res.status,
+    headers: res.headers,
+    body: reader
+      ? (async function* () {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) yield value;
+          }
+        })()
+      : null,
+    cancel: async () => {
+      await reader?.cancel().catch(() => undefined);
+    },
+  };
+}
+
+/**
+ * Undo Content-Encoding the way fetch() did, so callers keep seeing the
+ * decoded body: gzip / deflate / br, applied in reverse order when a
+ * server stacks them. An encoding we do not know is left as-is.
+ */
+function decodeContentEncoding(
+  source: http.IncomingMessage,
+  contentEncoding: string | undefined,
+): NodeJS.ReadableStream {
+  let stream: NodeJS.ReadableStream = source;
+  const encodings = (contentEncoding ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e && e !== "identity")
+    .reverse();
+  for (const encoding of encodings) {
+    const decoder =
+      encoding === "gzip" || encoding === "x-gzip"
+        ? createGunzip()
+        : encoding === "deflate"
+          ? createInflate()
+          : encoding === "br"
+            ? createBrotliDecompress()
+            : null;
+    if (!decoder) continue;
+    // pipe() does not forward errors; a socket failure mid-body must
+    // reach the reader instead of hanging it.
+    const upstream = stream;
+    upstream.on("error", (err) => decoder.destroy(err as Error));
+    stream = upstream.pipe(decoder);
+  }
+  return stream;
+}
+
+/** True for the 198.18.0.0/15 benchmarking range fake-IP proxies map hosts into. */
+function isBenchmarkAddress(address: string): boolean {
+  return net.isIPv4(address) && (address.startsWith("198.18.") || address.startsWith("198.19."));
+}
+
+/**
+ * The operator-configured egress proxy for this URL, from the usual
+ * HTTP(S)_PROXY / NO_PROXY environment variables fetch() honoured under
+ * NODE_USE_ENV_PROXY — or null for a direct connection. The proxy is
+ * deployment configuration, never user input, so its own hostname is
+ * resolved normally (it is commonly a private address).
+ */
+function envProxyFor(u: URL): URL | null {
+  const env = process.env;
+  const raw =
+    u.protocol === "https:"
+      ? env.https_proxy || env.HTTPS_PROXY || env.all_proxy || env.ALL_PROXY
+      : env.http_proxy || env.HTTP_PROXY || env.all_proxy || env.ALL_PROXY;
+  if (!raw) return null;
+  const noProxy = env.no_proxy || env.NO_PROXY || "";
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const port = u.port || (u.protocol === "https:" ? "443" : "80");
+  for (const entry of noProxy.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)) {
+    if (entry === "*") return null;
+    const [entryHost, entryPort] = entry.replace(/^\./, "").split(":");
+    if (entryPort && entryPort !== port) continue;
+    if (host === entryHost || host.endsWith(`.${entryHost}`)) return null;
+  }
+  try {
+    const proxy = new URL(raw);
+    return proxy.protocol === "http:" || proxy.protocol === "https:" ? proxy : null;
+  } catch {
+    return null;
+  }
+}
+
+function proxyAuthorization(proxy: URL): Record<string, string> {
+  if (!proxy.username && !proxy.password) return {};
+  const credentials = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+  return { "Proxy-Authorization": `Basic ${Buffer.from(credentials).toString("base64")}` };
+}
+
+/** Turn a node:http(s) request into a PinnedResponse under the hop deadline. */
+function awaitPinnedResponse(
+  req: http.ClientRequest,
+  deadline: number,
+  destroyExtra?: () => void,
+): Promise<PinnedResponse> {
+  return new Promise((resolve, reject) => {
+    // One deadline for connect + headers + body, like the
+    // AbortSignal.timeout the fetch() version used.
+    const timer = setTimeout(
+      () => req.destroy(new Error(`timed out after ${TIMEOUT_MS}ms`)),
+      Math.max(1, deadline - Date.now()),
+    );
+    timer.unref?.();
+    let responded = false;
+    req.on("error", (err) => {
+      if (!responded) {
+        clearTimeout(timer);
+        destroyExtra?.();
+        reject(err);
+      }
+    });
+    req.on("response", (res) => {
+      responded = true;
+      const responseHeaders = new Headers();
+      for (let i = 0; i + 1 < res.rawHeaders.length; i += 2) {
+        responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
+      }
+      const decoded = decodeContentEncoding(res, res.headers["content-encoding"]);
+      let cancelled = false;
+      resolve({
+        status: res.statusCode ?? 0,
+        headers: responseHeaders,
+        body: (async function* () {
+          try {
+            for await (const chunk of decoded) {
+              yield chunk as Uint8Array;
+            }
+          } finally {
+            clearTimeout(timer);
+            if (!cancelled) res.destroy();
+          }
+        })(),
+        cancel: async () => {
+          cancelled = true;
+          clearTimeout(timer);
+          res.destroy();
+          req.destroy();
+          destroyExtra?.();
+        },
+      });
+    });
+    req.end();
+  });
+}
+
+/**
+ * Open a CONNECT tunnel through `proxy` to `authority` (host:port) and
+ * return the raw socket, ready for TLS. Rejects on a non-200 answer.
+ */
+function connectViaProxy(proxy: URL, authority: string, deadline: number): Promise<net.Socket> {
+  return new Promise((resolve, reject) => {
+    const proxyHost = proxy.hostname.replace(/^\[|\]$/g, "");
+    const proxyPort = proxy.port ? Number(proxy.port) : proxy.protocol === "https:" ? 443 : 80;
+    const socket: net.Socket =
+      proxy.protocol === "https:"
+        ? tls.connect({ host: proxyHost, port: proxyPort, servername: proxyHost })
+        : net.connect({ host: proxyHost, port: proxyPort });
+    const timer = setTimeout(
+      () => socket.destroy(new Error(`timed out after ${TIMEOUT_MS}ms`)),
+      Math.max(1, deadline - Date.now()),
+    );
+    timer.unref?.();
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      reject(err);
+    };
+    socket.on("error", fail);
+    let buffered = Buffer.alloc(0);
+    const onData = (chunk: Buffer) => {
+      buffered = Buffer.concat([buffered, chunk]);
+      const headerEnd = buffered.indexOf("\r\n\r\n");
+      if (headerEnd === -1) {
+        if (buffered.length > 64 * 1024) fail(new Error("proxy CONNECT response too large"));
+        return;
+      }
+      socket.off("data", onData);
+      const statusLine = buffered.subarray(0, buffered.indexOf("\r\n")).toString("latin1");
+      if (!/^HTTP\/\d\.\d 200\b/.test(statusLine)) {
+        fail(new Error(`proxy CONNECT failed: ${statusLine}`));
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      socket.off("error", fail);
+      const rest = buffered.subarray(headerEnd + 4);
+      if (rest.length > 0) socket.unshift(rest);
+      resolve(socket);
+    };
+    socket.on("data", onData);
+    const sendConnect = () => {
+      const auth = proxyAuthorization(proxy)["Proxy-Authorization"];
+      socket.write(
+        `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n` +
+          (auth ? `Proxy-Authorization: ${auth}\r\n` : "") +
+          "\r\n",
+      );
+    };
+    if (socket instanceof tls.TLSSocket) socket.once("secureConnect", sendConnect);
+    else socket.once("connect", sendConnect);
+  });
+}
+
+/** One connection attempt to one validated address. */
+async function requestAtAddress(
+  u: URL,
+  pinned: ValidatedAddress,
+  headers: Record<string, string>,
+  deadline: number,
+): Promise<PinnedResponse> {
+  const bare = u.hostname.replace(/^\[|\]$/g, "");
+  const isIp = net.isIP(bare) !== 0;
+  const port = u.port ? Number(u.port) : u.protocol === "https:" ? 443 : 80;
+  const requestHeaders = { ...headers, Host: u.host, "Accept-Encoding": "gzip, deflate, br" };
+  const proxy = envProxyFor(u);
+  if (proxy) {
+    // Through an egress proxy the pin travels in the CONNECT authority /
+    // absolute-form URI: the proxy is told the validated IP, while Host
+    // and TLS SNI still name the site. The one exception is a
+    // benchmarking-range answer, which is a fake-IP proxy's mapping for
+    // the hostname rather than a real destination — pinning it would
+    // send the proxy to a meaningless address, so the hostname is handed
+    // over and the operator's proxy resolves it. That is the documented
+    // residual gap: it needs both a fake-IP resolver and an explicit
+    // proxy, and resolution then happens at trusted operator
+    // infrastructure instead of here (#217).
+    const pinnedHost = pinned.family === 6 ? `[${pinned.address}]` : pinned.address;
+    const authorityHost = isBenchmarkAddress(pinned.address) ? u.hostname : pinnedHost;
+    if (u.protocol === "https:") {
+      const tunnel = await connectViaProxy(proxy, `${authorityHost}:${port}`, deadline);
+      const socket = tls.connect({
+        socket: tunnel,
+        servername: isIp ? undefined : u.hostname,
+      });
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => socket.destroy(new Error(`timed out after ${TIMEOUT_MS}ms`)),
+          Math.max(1, deadline - Date.now()),
+        );
+        timer.unref?.();
+        socket.once("secureConnect", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        socket.once("error", (err) => {
+          clearTimeout(timer);
+          tunnel.destroy();
+          reject(err);
+        });
+      });
+      // Plain http.request over the already-encrypted socket:
+      // https.request would try to wrap it in TLS a second time. No
+      // `agent` option here — agent:false makes Node ignore
+      // createConnection and dial the hostname itself, undoing the pin.
+      const req = http.request({
+        hostname: isIp ? bare : u.hostname,
+        port,
+        path: u.pathname + u.search,
+        method: "GET",
+        headers: { ...requestHeaders, Connection: "close" },
+        createConnection: () => socket,
+      });
+      return awaitPinnedResponse(req, deadline, () => socket.destroy());
+    }
+    const req = http.request({
+      hostname: proxy.hostname.replace(/^\[|\]$/g, ""),
+      port: proxy.port ? Number(proxy.port) : 80,
+      path: `http://${authorityHost}${u.port ? `:${u.port}` : ""}${u.pathname}${u.search}`,
+      method: "GET",
+      headers: { ...requestHeaders, ...proxyAuthorization(proxy) },
+      agent: false,
+    });
+    return awaitPinnedResponse(req, deadline);
+  }
+  const lib = u.protocol === "https:" ? https : http;
+  const req = lib.request({
+    protocol: u.protocol,
+    // The hostname (not the pinned IP) stays in the request so the
+    // Host header and, for https, the TLS servername / certificate
+    // check still name the site being checked; only the socket's
+    // destination is pinned, via `lookup` (#217). agent:false keeps
+    // sockets unpooled, so no later request can inherit a connection
+    // opened for an earlier resolution.
+    hostname: isIp ? bare : u.hostname,
+    port: u.port ? Number(u.port) : undefined,
+    path: u.pathname + u.search,
+    method: "GET",
+    headers: requestHeaders,
+    agent: false,
+    family: pinned.family,
+    lookup: createPinnedLookup(pinned),
+    servername: u.protocol === "https:" && !isIp ? u.hostname : undefined,
+  });
+  return awaitPinnedResponse(req, deadline);
+}
+
+/**
+ * GET `u` over a connection pinned to one of its validated addresses,
+ * trying the next address when a connect/TLS attempt fails before any
+ * response arrives (the fallback fetch's happy-eyeballs used to give).
+ * No fresh DNS resolution happens here — that is the point (#217).
+ */
+export async function requestPinnedAddress(
+  u: URL,
+  addresses: ValidatedAddress[],
+  headers: Record<string, string>,
+): Promise<PinnedResponse> {
+  const deadline = Date.now() + TIMEOUT_MS;
+  let lastError: unknown = new Error("no validated address to connect to");
+  for (const pinned of addresses.slice(0, 4)) {
+    if (Date.now() >= deadline) break;
+    try {
+      return await requestAtAddress(u, pinned, headers, deadline);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Fetch with manual redirect following; every hop is SSRF-checked and
+ * its connection pinned to an address from that check's own resolution,
+ * so DNS cannot rebind between check and connect (#217).
  *
  * A body that is a gzip file (a `sitemap.xml.gz` served as is, detected by
  * its magic bytes rather than the URL) is decompressed before it is returned.
- * HTTP `Content-Encoding: gzip` is already undone by `fetch` itself.
+ * HTTP `Content-Encoding` is undone by the transport (see
+ * decodeContentEncoding), as fetch() used to do.
  */
 export async function fetchSafe(input: string, maxBody = MAX_BODY, opts: FetchSafeOptions = {}): Promise<FetchResult> {
   let current = input;
@@ -402,18 +847,26 @@ export async function fetchSafe(input: string, maxBody = MAX_BODY, opts: FetchSa
     } catch {
       throw new SeoFetchError("That doesn't look like a valid URL.");
     }
-    const err = await assertSafeUrl(u);
-    if (err) throw new SeoFetchError(err);
-    let res: Response;
+    const resolution = await resolveSafeUrl(u);
+    if (resolution.error) throw new SeoFetchError(resolution.error);
+    const headers = {
+      "User-Agent": UA,
+      Accept: "text/html,application/xhtml+xml,application/xml,text/plain,*/*",
+    };
+    let res: PinnedResponse;
     try {
-      res = await fetch(current, {
-        headers: {
-          "User-Agent": UA,
-          Accept: "text/html,application/xhtml+xml,application/xml,text/plain,*/*",
-        },
-        redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      if (fetchTransportOverride) {
+        res = wrapFetchResponse(
+          await fetchTransportOverride(current, { headers, redirect: "manual" }),
+        );
+      } else if (resolution.addresses.length === 0) {
+        // DNS failed during the guard: there is no validated address to
+        // pin to, and resolving again inside the transport is exactly
+        // the rebinding gap, so this hop simply cannot be fetched.
+        throw new Error("host did not resolve to a validated address");
+      } else {
+        res = await requestPinnedAddress(u, resolution.addresses, headers);
+      }
     } catch {
       throw new SeoFetchError(
         `Could not fetch ${current} — the site is unreachable or took longer than ${TIMEOUT_MS / 1000}s to respond.`,
@@ -422,6 +875,7 @@ export async function fetchSafe(input: string, maxBody = MAX_BODY, opts: FetchSa
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const loc = res.headers.get("location");
       if (loc && redirects < MAX_REDIRECTS) {
+        await res.cancel();
         current = new URL(loc, current).toString();
         redirects++;
         continue;
@@ -431,7 +885,7 @@ export async function fetchSafe(input: string, maxBody = MAX_BODY, opts: FetchSa
         // instead of returning this 3xx stub as if it were the page (#219).
         // runSeoCheck surfaces SeoFetchError as the result error, and
         // fetchSafeOrNull callers (robots/sitemap/etc.) get null.
-        await res.body?.cancel().catch(() => undefined);
+        await res.cancel();
         throw new SeoFetchError(
           `Too many redirects: ${input} redirected more than ${MAX_REDIRECTS} times without reaching a page — shorten the redirect chain and try again.`,
         );
@@ -441,18 +895,15 @@ export async function fetchSafe(input: string, maxBody = MAX_BODY, opts: FetchSa
       let bytes = 0;
       try {
         if (res.body && !(Number(res.headers.get("content-length")) > 0)) {
-          const reader = res.body.getReader();
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
+          for await (const value of res.body) {
             bytes += value.length;
             if (bytes > maxBody) {
-              await reader.cancel().catch(() => undefined);
+              await res.cancel();
               break;
             }
           }
         } else {
-          await res.body?.cancel().catch(() => undefined);
+          await res.cancel();
         }
       } catch {
         // keep the count so far
@@ -470,11 +921,8 @@ export async function fetchSafe(input: string, maxBody = MAX_BODY, opts: FetchSa
     let gzipped = false;
     try {
       if (res.body) {
-        const reader = res.body.getReader();
         let first = true;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        for await (const value of res.body) {
           if (first) {
             first = false;
             gzipped = isGzip(value);
@@ -482,12 +930,10 @@ export async function fetchSafe(input: string, maxBody = MAX_BODY, opts: FetchSa
           chunks.push(value);
           totalBytes += value.length;
           if (totalBytes > maxBody) {
-            await reader.cancel().catch(() => undefined);
+            await res.cancel();
             break;
           }
         }
-      } else {
-        chunks.push(new Uint8Array(await res.arrayBuffer()));
       }
     } catch {
       // keep whatever partial body arrived

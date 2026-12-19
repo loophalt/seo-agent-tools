@@ -9,10 +9,15 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
+import { gzipSync } from "node:zlib";
 import {
   assertSafeUrl,
+  createPinnedLookup,
   decodeBodyBytes,
   fetchSafe,
+  requestPinnedAddress,
+  resolveSafeUrl,
   collectHeadings,
   collectImages,
   collectLinks,
@@ -171,6 +176,144 @@ describe("assertSafeUrl — SSRF guard", () => {
 
   it("allows a public hostname", async () => {
     assert.equal(await assertSafeUrl(new URL("https://example.com/")), null);
+  });
+});
+
+describe("DNS-rebinding pinning (#217)", () => {
+  const PROXY_KEYS = [
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+  ];
+  /** Run with exactly these proxy env vars set (the rest cleared), then restore. */
+  const withProxyEnv = async (vars: Record<string, string>, fn: () => Promise<void>) => {
+    const saved = PROXY_KEYS.map((k) => [k, process.env[k]] as const);
+    for (const k of PROXY_KEYS) delete process.env[k];
+    Object.assign(process.env, vars);
+    try {
+      await fn();
+    } finally {
+      for (const [k, v] of saved) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+
+  it("resolveSafeUrl returns the validated address for a public literal IP, none for a private one", async () => {
+    const ok = await resolveSafeUrl(new URL("http://8.8.8.8/"));
+    assert.equal(ok.error, null);
+    assert.deepEqual(ok.addresses, [{ address: "8.8.8.8", family: 4 }]);
+    const blocked = await resolveSafeUrl(new URL("http://169.254.169.254/latest/meta-data/"));
+    assert.match(blocked.error ?? "", /Private, loopback/);
+    assert.deepEqual(blocked.addresses, []);
+  });
+
+  it("rejects credential URLs instead of silently dropping the credentials", async () => {
+    const res = await resolveSafeUrl(new URL("https://user:secret@example.com/"));
+    assert.match(res.error ?? "", /username or password/);
+    assert.deepEqual(res.addresses, []);
+  });
+
+  it("the pinned lookup only ever answers with the validated address", async () => {
+    const lookup = createPinnedLookup({ address: "93.184.216.34", family: 4 });
+    // Whatever a rebinding DNS server would answer on a second resolution
+    // is never consulted: every lookup, for any hostname, in both modes,
+    // returns the one address that passed the guard.
+    for (let i = 0; i < 3; i++) {
+      const single = await new Promise((resolve, reject) =>
+        lookup("rebind.example", {}, (err, address, family) =>
+          err ? reject(err) : resolve([address, family]),
+        ),
+      );
+      assert.deepEqual(single, ["93.184.216.34", 4]);
+      const all = await new Promise((resolve, reject) =>
+        lookup("rebind.example", { all: true }, (err, addresses) =>
+          err ? reject(err) : resolve(addresses),
+        ),
+      );
+      assert.deepEqual(all, [{ address: "93.184.216.34", family: 4 }]);
+    }
+  });
+
+  it("connects to the pinned address while Host still names the site, and undoes gzip", async (t) => {
+    let seenHost = "";
+    const server = http.createServer((req, res) => {
+      seenHost = req.headers.host ?? "";
+      res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" });
+      res.end(gzipSync("<title>pinned</title>"));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => server.close());
+    const { port } = server.address() as { port: number };
+    // example.com does not resolve to 127.0.0.1: only the pin can get
+    // this request to the local server, and the Host header must still
+    // carry the site's name (as TLS SNI does on https).
+    await withProxyEnv({}, async () => {
+      const res = await requestPinnedAddress(
+        new URL(`http://example.com:${port}/page`),
+        [{ address: "127.0.0.1", family: 4 }],
+        { "User-Agent": "test" },
+      );
+      assert.equal(res.status, 200);
+      assert.equal(seenHost, `example.com:${port}`);
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of res.body ?? []) chunks.push(chunk);
+      assert.equal(Buffer.concat(chunks).toString(), "<title>pinned</title>");
+    });
+  });
+
+  it("through an env proxy, http requests carry the pinned IP and the site's Host", async (t) => {
+    let seenUrl = "";
+    let seenHost = "";
+    const proxy = http.createServer((req, res) => {
+      seenUrl = req.url ?? "";
+      seenHost = req.headers.host ?? "";
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<title>via proxy</title>");
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    t.after(() => proxy.close());
+    const { port } = proxy.address() as { port: number };
+    await withProxyEnv({ http_proxy: `http://127.0.0.1:${port}` }, async () => {
+      const res = await requestPinnedAddress(
+        new URL("http://example.com:8080/page"),
+        [{ address: "93.184.216.34", family: 4 }],
+        { "User-Agent": "test" },
+      );
+      assert.equal(res.status, 200);
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of res.body ?? []) chunks.push(chunk);
+      assert.equal(Buffer.concat(chunks).toString(), "<title>via proxy</title>");
+    });
+    // The proxy is told the validated address, never asked to resolve
+    // the hostname itself; Host still names the site.
+    assert.equal(seenUrl, "http://93.184.216.34:8080/page");
+    assert.equal(seenHost, "example.com:8080");
+  });
+
+  it("through an env proxy, https CONNECTs to the pinned IP, not the hostname", async (t) => {
+    let connectLine = "";
+    const proxy = http.createServer();
+    proxy.on("connect", (req, socket) => {
+      connectLine = `CONNECT ${req.url}`;
+      socket.end("HTTP/1.1 200 Connection Established\r\n\r\n");
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    t.after(() => proxy.close());
+    const { port } = proxy.address() as { port: number };
+    await withProxyEnv({ https_proxy: `http://127.0.0.1:${port}` }, async () => {
+      // The tunnel is torn down before TLS, so the request itself fails;
+      // what matters is the authority the proxy was asked to connect to.
+      await assert.rejects(
+        requestPinnedAddress(
+          new URL("https://example.com/page"),
+          [{ address: "93.184.216.34", family: 4 }],
+          { "User-Agent": "test" },
+        ),
+      );
+    });
+    assert.equal(connectLine, "CONNECT 93.184.216.34:443");
   });
 });
 

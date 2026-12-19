@@ -1,15 +1,17 @@
 /**
- * Shared canned fixtures and a stub for global `fetch`, for the analyzer
- * test suite (issue #2). Tests never touch the network: `fetch` is replaced
- * with a stub that serves canned pages by URL and restored afterwards.
+ * Shared canned fixtures and a stub transport, for the analyzer test
+ * suite (issue #2). Tests never touch the network: fetchSafe's transport
+ * is replaced with a stub that serves canned pages by URL and restored
+ * afterwards (see setFetchTransportForTests in ./seo-tools.ts).
  *
  * All fixture pages live on https://example.com. The SSRF guard in
  * ./seo-tools.ts only allows public hosts, so a real local test server
  * (127.0.0.1 / localhost) cannot be used through `runSeoCheck` — the
- * stubbed fetch is the seam instead. `assertSafeUrl` still runs its real
+ * stubbed transport is the seam instead. The guard still runs its real
  * DNS check for example.com, which resolves to a public IP (and a DNS
  * failure is ignored by the guard, so the tests stay green offline too).
  */
+import { setFetchTransportForTests } from "./seo-tools";
 import type { FetchResult, SeoCheckStatus, SeoToolResult } from "./seo-tools";
 
 export const ORIGIN = "https://example.com";
@@ -271,8 +273,14 @@ export function makeFetchResult(body: string, options: MakeFetchOptions = {}): F
 }
 
 /**
- * Replace global fetch with a stub serving `routes` keyed by exact URL.
- * Any URL not in `routes` returns 404. Returns a restore function.
+ * Replace fetchSafe's transport with a stub serving `routes` keyed by
+ * exact URL. Any URL not in `routes` returns 404. Returns a restore
+ * function, which also re-enables the real pinned transport.
+ *
+ * The stub is installed as global `fetch` too, and the transport
+ * delegates to whatever global `fetch` is current at call time, so a
+ * test can still wrap globalThis.fetch around the stub (e.g. to make
+ * one route throw) exactly as it could before the pinned transport.
  */
 export function installFetchStub(routes: Record<string, StubRoute>): () => void {
   const original = globalThis.fetch;
@@ -282,7 +290,9 @@ export function installFetchStub(routes: Record<string, StubRoute>): () => void 
     if (!route) return new Response("Not found", { status: 404 });
     return new Response(route.body, { status: route.status, headers: route.headers });
   }) as typeof fetch;
+  setFetchTransportForTests((url, init) => globalThis.fetch(url, init));
   return () => {
+    setFetchTransportForTests(null);
     globalThis.fetch = original;
   };
 }
