@@ -80,6 +80,46 @@ describe("technical analyzer", () => {
     assert.match(result.summary, /technical problems found/);
   });
 
+  it("passes the sitemap check via a robots.txt-declared sitemap elsewhere (#224)", async (t) => {
+    // No /sitemap.xml, but robots.txt declares /sitemaps/main.xml and it
+    // serves fine: the technical checker must not warn (analyzeSitemap
+    // already honours the declaration; analyzeTechnical did not).
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/robots.txt`]: {
+          status: 200,
+          body: `User-Agent: *\nDisallow:\nSitemap: ${ORIGIN}/sitemaps/main.xml\n`,
+        },
+        [`${ORIGIN}/sitemap.xml`]: { status: 404, body: "not found" },
+        [`${ORIGIN}/sitemaps/main.xml`]: { status: 200, body: SITEMAP_XML },
+      }),
+    );
+    t.after(restore);
+    const result = await runSeoCheck("technical", { url: `${ORIGIN}/` });
+    assert.equal(checkStatus(result, "sitemap.xml reachable"), "pass");
+    assert.match(
+      result.checks.find((c) => c.label === "sitemap.xml reachable")?.detail ?? "",
+      /sitemaps\/main\.xml/,
+    );
+    assert.equal(result.score, 100);
+  });
+
+  it("still warns when the robots.txt-declared sitemap is also unreachable (#224)", async (t) => {
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/robots.txt`]: {
+          status: 200,
+          body: `User-Agent: *\nDisallow:\nSitemap: ${ORIGIN}/sitemaps/main.xml\n`,
+        },
+        [`${ORIGIN}/sitemap.xml`]: { status: 404, body: "not found" },
+        [`${ORIGIN}/sitemaps/main.xml`]: { status: 404, body: "not found" },
+      }),
+    );
+    t.after(restore);
+    const result = await runSeoCheck("technical", { url: `${ORIGIN}/` });
+    assert.equal(checkStatus(result, "sitemap.xml reachable"), "warn");
+  });
+
   it("accepts a relative self-referencing canonical (href='/')", async (t) => {
     // A relative canonical is valid HTML; before the fix the analyzer
     // fed the raw href to fetchSafe, which threw on a relative URL and

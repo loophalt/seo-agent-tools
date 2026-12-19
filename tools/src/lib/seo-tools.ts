@@ -1299,11 +1299,32 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
           : `${origin}/robots.txt could not be read (${robotsRes ? `HTTP ${robotsRes.status}` : "no response"}) — crawlers treat that as disallowing the whole site.`,
     ),
   );
+  // A sitemap need not live at /sitemap.xml: robots.txt may declare it
+  // elsewhere (e.g. /sitemaps/main.xml). analyzeSitemap() already honours
+  // that declaration; do the same here before warning (#224), or sites
+  // with a perfectly good declared sitemap get a false warning.
+  let declaredSitemapUrl: string | null = null;
+  if ((!sitemapRes || sitemapRes.status !== 200) && robotsRes && robotsRes.status === 200) {
+    const declared = [...new Set(parseRobotsFull(robotsRes.body).sitemaps)].filter(
+      (u) => u !== origin + "/sitemap.xml",
+    );
+    for (const candidate of declared.slice(0, 10)) {
+      const candidateRes = await fetchSafeOrNull(candidate, 256 * 1024);
+      if (candidateRes && candidateRes.status === 200) {
+        declaredSitemapUrl = candidate;
+        break;
+      }
+    }
+  }
   checks.push(
     mk(
       "sitemap.xml reachable",
-      sitemapRes && sitemapRes.status === 200 ? "pass" : "warn",
-      sitemapRes && sitemapRes.status === 200 ? `${origin}/sitemap.xml returns 200.` : `${origin}/sitemap.xml could not be fetched (status ${sitemapRes?.status ?? "error"}).`,
+      (sitemapRes && sitemapRes.status === 200) || declaredSitemapUrl ? "pass" : "warn",
+      sitemapRes && sitemapRes.status === 200
+        ? `${origin}/sitemap.xml returns 200.`
+        : declaredSitemapUrl
+          ? `No sitemap at ${origin}/sitemap.xml, but robots.txt declares ${declaredSitemapUrl}, which returns 200.`
+          : `${origin}/sitemap.xml could not be fetched (status ${sitemapRes?.status ?? "error"}) and robots.txt declares no reachable sitemap.`,
     ),
   );
   const fails = failCount(checks);
