@@ -1201,17 +1201,23 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
         ? robotsMetaDirectives(target.body).some((d) => d.noindex) ||
           /noindex/i.test(target.headers.get("x-robots-tag") ?? "")
         : false;
+      // fetchSafe follows redirects, so a canonical that 301s to the
+      // real URL still ends at a 200 — but Google says a canonical
+      // should point directly at the final URL, not at a redirect.
+      const targetRedirects = target?.redirects ?? 0;
       checks.push(
         mk(
           "Canonical target valid",
-          !target || target.status >= 400 ? "fail" : targetNoindex ? "fail" : "pass",
+          !target || target.status >= 400 ? "fail" : targetNoindex ? "fail" : targetRedirects > 0 ? "warn" : "pass",
           !target
             ? `Canonical target ${canonicalTarget} could not be fetched — the canonical points at an unreachable page, so search engines will likely ignore it.`
             : target.status >= 400
               ? `Canonical target ${canonicalTarget} returns HTTP ${target.status} — canonicalizing to a broken page throws this page's signals away.`
               : targetNoindex
                 ? `Canonical target ${canonicalTarget} is itself noindexed — the chain leads nowhere indexable.`
-                : `Canonical target ${canonicalTarget} returns HTTP ${target.status} and is indexable.`,
+                : targetRedirects > 0
+                  ? `Canonical target ${canonicalTarget} redirects ${targetRedirects} time${targetRedirects === 1 ? "" : "s"} to ${target.finalUrl} — point the canonical directly at the final URL instead of a redirecting one.`
+                  : `Canonical target ${canonicalTarget} returns HTTP ${target.status} and is indexable.`,
           2,
         ),
       );

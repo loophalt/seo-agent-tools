@@ -126,6 +126,30 @@ describe("technical analyzer", () => {
     );
   });
 
+  it("warns when the canonical target redirects to the final URL", async (t) => {
+    // fetchSafe follows redirects, so a canonical pointing at a 301
+    // used to end at a 200 and pass as "indexable" — but a canonical
+    // should point directly at the final URL (issue #227).
+    const page = GOOD_HTML.replace(
+      '<link rel="canonical" href="https://example.com/">',
+      '<link rel="canonical" href="/old-page">',
+    );
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: { status: 200, body: page },
+        [`${ORIGIN}/old-page`]: { status: 301, body: "", headers: { location: "/new-page" } },
+        [`${ORIGIN}/new-page`]: { status: 200, body: GOOD_HTML },
+      }),
+    );
+    t.after(restore);
+    const result = await runSeoCheck("technical", { url: `${ORIGIN}/` });
+    assert.equal(checkStatus(result, "Canonical target valid"), "warn");
+    assert.match(
+      result.checks.find((c) => c.label === "Canonical target valid")?.detail ?? "",
+      /https:\/\/example\.com\/old-page redirects 1 time to https:\/\/example\.com\/new-page/,
+    );
+  });
+
   it("skips an empty canonical and uses the valid one after it", async (t) => {
     const page = GOOD_HTML.replace(
       '<link rel="canonical" href="https://example.com/">',
