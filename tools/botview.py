@@ -154,8 +154,18 @@ def _fetch_curl(url, timeout):
     """
     import subprocess
     try:
+        # --max-filesize caps the download at the same MAX_BODY_BYTES the
+        # urllib fallback reads (#257): without it a huge file — or a
+        # hostile endless stream up to --max-time — is buffered whole in
+        # memory. When the cap trips curl exits 63, which is not an error
+        # here: the write-out trailer is still printed, a chunked/endless
+        # body arrives truncated at the cap with its status/content_type,
+        # and a body whose Content-Length already exceeds the cap is
+        # refused up front, leaving an empty body that makes fetch() fall
+        # back to urllib's capped read.
         out = subprocess.run(
             ["curl", "-s", "-L", "--http2", "--max-time", str(timeout),
+             "--max-filesize", str(MAX_BODY_BYTES),
              "-A", UA, "-w", "\n%{http_code}\n%{content_type}", url],
             capture_output=True, timeout=timeout + 5)
         # Write-out trailer: "\n<http_code>\n<content_type>" after the body.
@@ -166,6 +176,9 @@ def _fetch_curl(url, timeout):
             # No content_type in the trailer: the last line is the code.
             raw, code, content_type = head, content_type.decode(
                 "ascii", "replace"), b""
+        # Belt and braces: never hand more than the cap to the decoder,
+        # even if a curl build overshoots before aborting.
+        raw = raw[:MAX_BODY_BYTES]
         return (int(code) if code.isdigit() else None,
                 _decode_body(raw, content_type.decode("ascii", "replace")))
     except Exception as e:  # noqa: BLE001

@@ -297,6 +297,53 @@ class GzipSitemapTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(text, "<title>Café — déjà vu</title>")
 
+    def test_fetch_curl_caps_download_at_max_body_bytes(self):
+        # #257: curl must not buffer an unbounded body — the download is
+        # capped at the same MAX_BODY_BYTES the urllib fallback reads.
+        seen = {}
+
+        def fake_run(cmd, **kwargs):
+            seen["cmd"] = cmd
+            return SimpleNamespace(
+                stdout=b"<title>Hi</title>\n200\ntext/html", returncode=0)
+
+        with mock.patch.object(subprocess, "run", fake_run):
+            status, text = botview.fetch("https://example.com/")
+        self.assertEqual((status, text), (200, "<title>Hi</title>"))
+        cmd = seen["cmd"]
+        self.assertIn("--max-filesize", cmd)
+        self.assertEqual(cmd[cmd.index("--max-filesize") + 1],
+                         str(botview.MAX_BODY_BYTES))
+
+    def test_fetch_curl_truncates_oversized_body_keeping_trailer(self):
+        # A chunked/endless body trips the cap mid-transfer: curl exits
+        # 63 with the body truncated at the cap and the write-out trailer
+        # still appended, so status/content_type survive.
+        def fake_run(cmd, **kwargs):
+            return SimpleNamespace(
+                stdout=(b"a" * (botview.MAX_BODY_BYTES + 100)
+                        + b"\n200\ntext/html"),
+                returncode=63)
+
+        with mock.patch.object(subprocess, "run", fake_run):
+            status, text = botview.fetch("https://example.com/huge")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(text), botview.MAX_BODY_BYTES)
+
+    def test_fetch_curl_refused_oversized_body_keeps_status(self):
+        # When Content-Length already exceeds the cap curl refuses the
+        # transfer up front (exit 63, empty body, trailer intact). The
+        # empty body is what makes fetch() fall back to urllib's capped
+        # read, so the status must still come through.
+        def fake_run(cmd, **kwargs):
+            return SimpleNamespace(stdout=b"\n200\ntext/html",
+                                   returncode=63)
+
+        with mock.patch.object(subprocess, "run", fake_run):
+            self.assertEqual(botview._fetch_curl("https://example.com/huge",
+                                                 30),
+                             (200, ""))
+
     def test_decode_body_caps_decompressed_size(self):
         big = gzip.compress(b"a" * (botview.MAX_BODY_BYTES + 10))
         self.assertEqual(len(botview._decode_body(big)), botview.MAX_BODY_BYTES)
