@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- README/CONTRIBUTING test count corrected from 251 to 410 (fixes #168) (2026-12-20).
 - Fetched pages are now decoded with their declared charset instead of
   always as UTF-8, in both the TypeScript checkers and BotView: a
   byte-order mark wins first, then the `Content-Type` charset, then a
