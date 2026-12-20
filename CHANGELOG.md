@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project README (2026-11-26).
 
 ### Fixed
+- Docs: README and CONTRIBUTING test counts corrected from 251 to 387, matching a fresh `npm test` run in `tools/` (fixes #168) (2026-12-19).
 - The Heading Structure check now reads image alt text and `aria-label`s
   as heading text: `collectHeadings()` kept only text nodes, so a logo H1
   (`<h1><img alt="Acme Widgets"></h1>`) and an aria-labelled heading were
