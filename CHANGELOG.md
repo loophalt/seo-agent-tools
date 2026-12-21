@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Docs: README/CONTRIBUTING test count corrected to 386, matching `npm test` on current main (fixes #168) (2026-12-18).
 - BotView view and generate modes now have unit tests (`tools/test_botview_view_generate.py`, 7 tests) (#129, fixes #127) (2026-12-06).
 - The 4 new analyzers (headings, readability, serp-preview, security-headers) are now exposed in the web UI (#87, fixes #72) (2026-12-04).
 - BotView site-overview crawl mode (#38, fixes #7) (2026-11-30).
