@@ -3650,7 +3650,10 @@ export function keywordSlug(keyword: string): string {
  * Whether a URL carries the keyword's slug. The URL is percent-decoded first,
  * since a browser sends "/café-menu" or an Urdu path as "%C3%A9" or "%D8..."
  * escapes, and the slug is also tried without accents ("cafe-menu"), the form
- * most slug generators write.
+ * most slug generators write. The slug must sit on a word boundary — a
+ * substring test credited the keyword "seo" to a /seoul/ page and
+ * "plumber-near-me" to /plumber-near-mexico/ — while a hyphen, slash, dot or
+ * query separator next to it still counts (/best-seo-guide/, seo.example.com).
  */
 export function urlHasKeywordSlug(url: string, slug: string): boolean {
   if (!slug) return false;
@@ -3661,8 +3664,14 @@ export function urlHasKeywordSlug(url: string, slug: string): boolean {
     // A malformed escape: compare against the URL as it is.
   }
   decoded = decoded.normalize("NFC").toLowerCase();
+  slug = slug.normalize("NFC").toLowerCase();
   const folded = slug.normalize("NFD").replace(/\p{M}+/gu, "").normalize("NFC");
-  return decoded.includes(slug) || decoded.includes(folded);
+  const carries = (needle: string) => {
+    if (!needle) return false;
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(decoded);
+  };
+  return carries(slug) || carries(folded);
 }
 
 async function analyzeKeywordTraffic(keywordRaw: string, page: FetchResult | null, url: string): Promise<SeoToolResult> {

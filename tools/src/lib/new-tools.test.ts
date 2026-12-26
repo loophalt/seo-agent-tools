@@ -619,6 +619,23 @@ describe("keywordSlug / urlHasKeywordSlug (#250)", () => {
     assert.equal(urlHasKeywordSlug("https://example.com/%E0%A4/plumber-near-me", "plumber-near-me"), true);
     assert.equal(urlHasKeywordSlug("https://example.com/", ""), false);
   });
+
+  it("requires the slug on a word boundary, not as a substring", () => {
+    assert.equal(urlHasKeywordSlug("https://example.com/seoul/", "seo"), false);
+    assert.equal(urlHasKeywordSlug("https://example.com/myseo/", "seo"), false);
+    assert.equal(urlHasKeywordSlug("https://example.com/seo2/", "seo"), false);
+    assert.equal(
+      urlHasKeywordSlug("https://example.com/plumber-near-mexico/", "plumber-near-me"),
+      false,
+    );
+    assert.equal(urlHasKeywordSlug("https://example.com/best-seo-guide/", "seo"), true);
+    assert.equal(urlHasKeywordSlug("https://seo.example.com/", "seo"), true);
+    assert.equal(urlHasKeywordSlug("https://example.com/seo.html", "seo"), true);
+    assert.equal(
+      urlHasKeywordSlug("https://example.com/best-plumber-near-me-guide/", "plumber-near-me"),
+      true,
+    );
+  });
 });
 
 describe("classifyKeywordIntent", () => {
