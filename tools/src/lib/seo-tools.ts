@@ -2490,7 +2490,9 @@ async function analyzeOnPage(url: string, page: FetchResult): Promise<SeoToolRes
     mk("External links", links.external > 0 ? "pass" : "warn", `${links.external} external links. A few authoritative outbound links are a healthy signal; zero can look insular.`),
   );
   const images = collectImages(html, page.finalUrl);
-  const missingAlt = images.filter((i) => i.alt === null || i.alt.trim() === "").length;
+  // Empty alt (alt="") is a deliberate decorative marker, not missing alt
+  // text — same rule as analyzeImages(). Only no alt attribute counts.
+  const missingAlt = images.filter((i) => i.alt === null).length;
   checks.push(
     mk(
       "Image alt text",
