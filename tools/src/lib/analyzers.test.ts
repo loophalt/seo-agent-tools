@@ -1495,6 +1495,54 @@ describe("ai-readiness analyzer", () => {
   });
 });
 
+describe("ai-readiness: semantic landmarks must be real rendered elements", () => {
+  const run = async (body: string) => {
+    const restore = installFetchStub(
+      goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body } }),
+    );
+    try {
+      return await runSeoCheck("ai-readiness", { url: `${ORIGIN}/` });
+    } finally {
+      restore();
+    }
+  };
+  const detail = (result: { checks: { label: string; detail: string }[] }) =>
+    result.checks.find((c) => c.label === "Semantic HTML structure")?.detail ?? "";
+
+  it("does not count custom elements as landmarks", async () => {
+    const result = await run(
+      `<html><body><article-card>x</article-card><main-nav>y</main-nav><nav-bar>z</nav-bar><section-hero>w</section-hero></body></html>`,
+    );
+    assert.equal(checkStatus(result, "Semantic HTML structure"), "fail");
+    assert.match(detail(result), /Semantic landmarks found: none\./);
+  });
+
+  it("does not count commented-out or <template> landmarks", async () => {
+    for (const body of [
+      `<html><body><!-- <article><main><nav> --><div>x</div></body></html>`,
+      `<html><body><template><article><main><nav></template><div>x</div></body></html>`,
+    ]) {
+      const result = await run(body);
+      assert.equal(checkStatus(result, "Semantic HTML structure"), "fail", body);
+      assert.match(detail(result), /Semantic landmarks found: none\./);
+    }
+  });
+
+  it("still passes real landmarks, and warns when only one is real", async () => {
+    const real = await run(
+      `<html><body><header>h</header><nav>n</nav><main><article>a</article></main></body></html>`,
+    );
+    assert.equal(checkStatus(real, "Semantic HTML structure"), "pass");
+    assert.match(detail(real), /Semantic landmarks found: article, main, header, nav\./);
+
+    const oneReal = await run(
+      `<html><body><main>m</main><article-card>x</article-card><nav-bar>y</nav-bar></body></html>`,
+    );
+    assert.equal(checkStatus(oneReal, "Semantic HTML structure"), "warn");
+    assert.match(detail(oneReal), /Semantic landmarks found: main\./);
+  });
+});
+
 describe("ai-readiness: robots.txt that cannot be read (#210)", () => {
   const run = async (robots: StubRoute | "no answer") => {
     const routes = goodPageRoutes();

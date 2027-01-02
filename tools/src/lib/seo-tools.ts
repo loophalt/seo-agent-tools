@@ -2844,13 +2844,21 @@ async function analyzeAiReadiness(url: string, page: FetchResult): Promise<SeoTo
       2,
     ),
   );
-  const semantic = ["<article", "<main", "<header", "<nav", "<section"].filter((t) => html.toLowerCase().includes(t));
-  checks.push(
-    mk("Semantic HTML structure", semantic.length >= 3 ? "pass" : semantic.length > 0 ? "warn" : "fail", `Semantic landmarks found: ${semantic.map((s) => s.slice(1)).join(", ") || "none"}. Landmarks help machines segment and quote content.`),
+  // Landmarks must be real rendered elements: a substring scan of the raw
+  // HTML counted custom elements (<article-card>, <main-nav>, <nav-bar> —
+  // the web-component spelling of exactly these landmarks) and landmarks
+  // inside a comment or an inert <template>, so a page with no semantic
+  // structure at all passed. allTags() requires the tag name to end at
+  // whitespace, "/" or ">", as the other scans do (#221).
+  const renderedHtml = stripNonRenderedBlocks(html);
+  const semantic = ["article", "main", "header", "nav", "section"].filter(
+    (t) => allTags(renderedHtml, t).length > 0,
   );
-  const headingHtml = stripNonRenderedBlocks(html);
-  const h1s = tagContents(headingHtml, "h1");
-  const h2s = tagContents(headingHtml, "h2");
+  checks.push(
+    mk("Semantic HTML structure", semantic.length >= 3 ? "pass" : semantic.length > 0 ? "warn" : "fail", `Semantic landmarks found: ${semantic.join(", ") || "none"}. Landmarks help machines segment and quote content.`),
+  );
+  const h1s = tagContents(renderedHtml, "h1");
+  const h2s = tagContents(renderedHtml, "h2");
   checks.push(
     mk(
       "Clear headings to quote",
